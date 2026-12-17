@@ -33,10 +33,10 @@ internal static partial class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         if (args.Contains("--preview")) return Preview();
-        if (args.Contains("--foreground-fixture")) return ForegroundFixture();
+        if (args.Contains("--foreground-fixture")) return ForegroundFixture(args);
         if (args.Contains("--foreground-native-only"))
         {
-            Run("isolated real native foreground fixture", NativeForegroundFixtureTests);
+            Run("isolated real native foreground fixture", () => NativeForegroundFixtureTests(args.Contains("--cooperative")));
             return PrintResult();
         }
         if (args.Contains("--foreground-manager-only"))
@@ -68,10 +68,22 @@ internal static partial class Program
         }
         if (args.Contains("--mouse-backend-child"))
         {
+            Run("bounded opt-in input diagnostics", InputDiagnosticsTests);
             Run("bounded foreground activation worker", ForegroundActivationTests);
             Run("foreground activation failure manager behavior", WindowActivationManagerTests);
             Run("native mouse decoding and listener lifecycle", MouseBackendTests);
+            Run("background raw mouse compatibility", RawMouseTests);
             Run("mixed mouse and keyboard manager integration", MouseIntegrationTests);
+            return PrintResult();
+        }
+        if (args.Contains("--settings-render-only"))
+        {
+            Run("settings UI controls", UiTests);
+            return PrintResult();
+        }
+        if (args.Contains("--input-diagnostics-only"))
+        {
+            Run("bounded opt-in input diagnostics", InputDiagnosticsTests);
             return PrintResult();
         }
         if (args.Contains("--settings-only"))
@@ -187,6 +199,9 @@ internal static partial class Program
         Check((string)Get(config, "QuickSwitchForwardHotkey")! == "Control+Shift+F17", "custom quick hotkey loads");
         Check((Keys)Call(config, "GetClientHotkey", "EVE - Harness")! == (Keys.Control | Keys.Shift | Keys.F20), "legacy ClientHotkey dictionary loads");
         Call(storage, "Save");
+        using (var blocked = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None))
+            Check(!(bool)Call(storage, "TrySave")!, "a locked profile is not reported as saved");
+        Check((bool)Call(storage, "TrySave")!, "profile persistence retries after the lock is released");
         var second = Config();
         var storage2 = New("EveOPreview.Configuration.Implementation.ConfigurationStorage", appConfig, second);
         Call(storage2, "Load");
@@ -492,12 +507,22 @@ internal static partial class Program
             Check(capture.DialogResult == DialogResult.OK && Parse((string)Get(capture, "CapturedHotkey")!).Key == (Keys.Control | Keys.Shift | Keys.K), "valid gesture accepts capture without sending OS input");
         }
         // Render the real controls in-process without displaying/activating a form.
+        form.SetQuickHotkeyStatus("", true);
+        form.SetClientHotkeyStatus("", true);
+        form.SetVersionInfo(App.GetName().Version + " Windows");
+        form.SetDocumentationUrl("https://github.com/dearosmanthus/eve-glory-navy-preview");
+        form.QuickSwitchForwardHotkey = "XButton2";
+        form.QuickSwitchBackwardHotkey = "XButton1";
+        form.UseRawMouseInput = true;
+        form.ThumbnailSize = new System.Drawing.Size(192, 108);
+        form.ThumbnailOpacity = .85;
         foreach (string language in new[] { "zh-CN", "en-US" })
         {
             LocalizationExtensions.SetLanguage(language);
+            form.Language = language;
             form.InitializeLanguageControls();
             var tabs = (TabControl)form.Controls.Find("ContentTabControl", true).Single();
-            foreach (string pageName in new[] { "QuickActionsTabPage", "ClientsTabPage" })
+            foreach (string pageName in tabs.TabPages.Cast<TabPage>().Select(p => p.Name))
             {
                 TabPage page = tabs.TabPages.Cast<TabPage>().Single(x => x.Name == pageName);
                 if (form.WindowState == FormWindowState.Minimized || !form.Visible)
@@ -506,9 +531,14 @@ internal static partial class Program
                     ((Form)form).Show();
                     form.WindowState = FormWindowState.Normal;
                 }
-                tabs.SelectedTab = page;
+                var nav = (Button)form.Controls.Find("Nav" + pageName, true).Single();
+                if (page.Name == "ClientsTabPage") form.SetSelectedClientThumbnailSize(new System.Drawing.Size(192, 108), false);
+                nav.PerformClick();
                 form.PerformLayout();
                 Application.DoEvents();
+                Check(tabs.SelectedTab == page && nav.Text == page.Text && page.Visible &&
+                    form.Controls.Find("SectionTitle", true).Single().Text == page.Text,
+                    language + " sidebar opens " + pageName + " and tracks localization");
                 Console.WriteLine($"RENDER STATE {language}/{pageName}: window={form.WindowState}; size={form.Size}; client={form.ClientSize}");
                 string path = Path.Combine(screenshots, $"settings-{language}-{pageName}-96dpi.png");
                 using var bitmap = new System.Drawing.Bitmap(form.Width, form.Height);

@@ -401,7 +401,7 @@ namespace EveOPreview.View
 		private void SetStatus(string value) => _status.Text = value;
 		private string T(string chinese, string english) => _chinese ? chinese : english;
 		private static HashSet<string> ToNames(IEnumerable<string> titles) => new HashSet<string>((titles ?? Array.Empty<string>()).Select(ClientTitleFormatter.GetCharacterName).Where(name => !string.IsNullOrWhiteSpace(name)), StringComparer.OrdinalIgnoreCase);
-		private static Button MakeButton(string name, string text) => new Button { Name = name, Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(64, 28), Margin = new Padding(3) };
+		private static Button MakeButton(string name, string text) => new SettingsButton { Name = name, Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(64, 28), Margin = new Padding(3) };
 		private static Label WrappingLabel(string text) => new Label { Text = text, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 3, 0, 3) };
 	}
 }

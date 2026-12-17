@@ -43,6 +43,7 @@ namespace EveOPreview.UI.Hotkeys
 		public bool IsRegistered { get; private set; }
 
 		public Keys KeyCode { get; private set; }
+		internal bool UseRawMouseInput { get; init; }
 
 		public int LastRegistrationError { get; private set; }
 
@@ -81,7 +82,7 @@ namespace EveOPreview.UI.Hotkeys
 				if (!MouseHotkeyRegistry.Register(this.KeyCode, () =>
 				{
 					if (this.IsRegistered) this.OnPressed();
-				}, out int error))
+				}, out int error, this.UseRawMouseInput))
 				{
 					this.LastRegistrationError = error;
 					return false;
@@ -148,9 +149,11 @@ namespace EveOPreview.UI.Hotkeys
 
 		private bool OnPressed()
 		{
+			HotkeyInputDiagnostics.Report("Hotkey dispatched", this.KeyCode);
 			// Fire the event if we can
 			HandledEventArgs handledEventArgs = new HandledEventArgs(false);
 			this.Pressed?.Invoke(this, handledEventArgs);
+			HotkeyInputDiagnostics.ReportOutcome(handledEventArgs.Handled ? "Action handled" : "Action ignored");
 
 			// Return whether we handled the event or not
 			return handledEventArgs.Handled;

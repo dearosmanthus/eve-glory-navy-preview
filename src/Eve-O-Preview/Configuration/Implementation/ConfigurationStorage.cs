@@ -51,7 +51,9 @@ namespace EveOPreview.Configuration.Implementation
 			this._thumbnailConfiguration.ApplyRestrictions();
 		}
 
-		public void Save()
+		public void Save() => this.TrySave();
+
+		public bool TrySave()
 		{
 			this._thumbnailConfiguration.EnsureCycleGroups();
 			string rawData = JsonConvert.SerializeObject(this._thumbnailConfiguration, Formatting.Indented);
@@ -60,10 +62,11 @@ namespace EveOPreview.Configuration.Implementation
 			try
 			{
 				File.WriteAllText(filename, rawData);
+				return true;
 			}
-			catch (IOException)
+			catch (System.Exception error) when (error is IOException || error is System.UnauthorizedAccessException)
 			{
-				// Ignore error if for some reason the updated config cannot be written down
+				return false;
 			}
 		}
 

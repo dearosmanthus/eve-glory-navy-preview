@@ -29,6 +29,7 @@ namespace EveOPreview
 			// Nothing to do here
 			if (Program._singleInstanceMutex == null)
 			{
+				MessageBox.Show(AlreadyRunningMessage, "EVE-O-Preview 荣耀海军定制版", MessageBoxButtons.OK, MessageBoxIcon.Information);
 				return;
 			}
 
@@ -43,6 +44,11 @@ namespace EveOPreview
 
 			controller.Run<MainFormPresenter>();
 		}
+
+		internal static string AlreadyRunningMessage =>
+			$"已有 EVE-O-Preview 正在运行，本次 {PreviewVersion} 未启动。\r\n\r\n请从系统托盘退出旧程序，再运行这个新版。无需关闭 EVE 游戏。\r\n\r\nEVE-O-Preview is already running. Exit the previous preview app before starting this version.";
+
+		internal static string PreviewVersion => typeof(Program).Assembly.GetName().Version.ToString();
 
 		private static Mutex GetInstanceToken()
 		{

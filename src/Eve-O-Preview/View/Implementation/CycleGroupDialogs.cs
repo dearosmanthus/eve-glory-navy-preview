@@ -27,7 +27,7 @@ namespace EveOPreview.View
 		}
 		protected static string TextFor(bool chinese, string key, string zh, string en) => LocalizationExtensions.GetString("Messages.DynamicGroups." + key, chinese ? zh : en);
 		protected static FlowLayoutPanel ButtonFlow() => new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.RightToLeft, WrapContents = true, Margin = Padding.Empty };
-		protected static System.Windows.Forms.Button DialogButton(string name, string text, DialogResult result = DialogResult.None) => new System.Windows.Forms.Button { Name = name, Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(75, 30), Margin = new Padding(3), DialogResult = result };
+		protected static System.Windows.Forms.Button DialogButton(string name, string text, DialogResult result = DialogResult.None) => new SettingsButton { Name = name, Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(75, 30), Margin = new Padding(3), DialogResult = result };
 	}
 
 	internal sealed class CycleGroupTextDialog : CycleGroupOwnedDialog

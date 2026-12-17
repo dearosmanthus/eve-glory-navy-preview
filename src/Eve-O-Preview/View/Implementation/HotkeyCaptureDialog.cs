@@ -61,8 +61,8 @@ namespace EveOPreview.View
 				Dock = DockStyle.Fill,
 				AutoSize = true,
 				Text = this.LocalText(
-					"键盘：直接按下组合键即可录入。鼠标：按侧键/滚轮键，或选择下方预设，再确认。\r\nEsc 取消。录入后仍需在主界面点击“应用”保存。",
-					"Keyboard: press a key combination to record it. Mouse: press a side/wheel button or choose a preset, then confirm.\r\nEsc cancels. Use Apply in the main window to save the recorded hotkey.")
+					"键盘或鼠标映射键：直接按组合键录入。原生侧键/滚轮键：按下后确认，也可选择下方预设。\r\nEsc 取消。录入后仍需在主界面点击“应用”保存。",
+					"Keyboard or mouse-mapped keys: press a combination to record it. Native side/wheel buttons: press one or choose a preset, then confirm.\r\nEsc cancels. Use Apply in the main window to save the recorded hotkey.")
 			};
 			layout.Controls.Add(this._instruction, 0, 0);
 			layout.Controls.Add(new Label
@@ -76,7 +76,7 @@ namespace EveOPreview.View
 
 			var mouseGroup = new GroupBox
 			{
-				Name = "MouseHotkeyPresetGroup", Text = this.LocalText("鼠标按键 / 驱动映射", "Mouse buttons / driver mappings"),
+				Name = "MouseHotkeyPresetGroup", Text = this.LocalText("鼠标按键 / 可选键盘映射", "Mouse buttons / optional keyboard mappings"),
 				Dock = DockStyle.Fill, Padding = new Padding(10, 16, 10, 8), Margin = new Padding(0, 0, 0, 8)
 			};
 			var mouseLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = Padding.Empty };
@@ -92,8 +92,8 @@ namespace EveOPreview.View
 				this.LocalText("侧键 1 — XButton1（原生）", "Side button 1 — XButton1 (native)"),
 				this.LocalText("侧键 2 — XButton2（原生）", "Side button 2 — XButton2 (native)"),
 				this.LocalText("滚轮按下 — MButton（原生，非滚动）", "Wheel press — MButton (native, not scrolling)"),
-				this.LocalText("侧键 3 — 需鼠标驱动映射为 F13", "Side button 3 — requires mouse driver mapping to F13"),
-				this.LocalText("侧键 4 — 需鼠标驱动映射为 F14", "Side button 4 — requires mouse driver mapping to F14")
+				this.LocalText("可选键盘映射示例 — F13", "Optional keyboard mapping example — F13"),
+				this.LocalText("可选键盘映射示例 — F14", "Optional keyboard mapping example — F14")
 			});
 			mouseLayout.Controls.Add(this._mousePreset, 0, 0);
 			var modifiers = new FlowLayoutPanel
@@ -109,8 +109,8 @@ namespace EveOPreview.View
 			mouseLayout.Controls.Add(new Label
 			{
 				AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8), ForeColor = SystemColors.GrayText,
-				Text = this.LocalText("Windows 只提供两个原生侧键；侧键 3/4 须先在鼠标驱动中映射 F13/F14。左右键和滚轮滚动不支持。",
-					"Windows exposes two native side buttons. Map side buttons 3/4 to F13/F14 in your mouse driver first. Left/right clicks and wheel scrolling are not supported.")
+				Text = this.LocalText("更多实体按钮若输出键盘键，可直接按下录入，不限于 F13/F14。左右键和滚轮滚动不支持。",
+					"Extra physical buttons that send keyboard keys can be recorded directly; F13/F14 are only examples. Left/right clicks and wheel scrolling are not supported.")
 			}, 0, 2);
 			this._mousePreview = new Label { Name = "MouseHotkeyPreviewLabel", AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty };
 			mouseLayout.Controls.Add(this._mousePreview, 0, 3);
@@ -119,14 +119,14 @@ namespace EveOPreview.View
 			this._mouseStatus = new Label
 			{
 				Name = "MouseCaptureStatusLabel", Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 0, 0, 8),
-				Text = this.LocalText("选择预设不会提交；请确认下方组合。", "Choosing a preset does not submit it; confirm the combination below.")
+				Text = this.LocalText("等待按键；也可选择预设后确认。", "Waiting for input; you can also choose and confirm a preset.")
 			};
 			layout.Controls.Add(this._mouseStatus, 0, 3);
 			var buttons = new FlowLayoutPanel
 			{
 				Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Margin = Padding.Empty
 			};
-			var cancel = new System.Windows.Forms.Button
+			var cancel = new SettingsButton
 			{
 				Name = "MouseCaptureCancelButton",
 				Text = LocalizationExtensions.GetString("Messages.Cancel", "Cancel"),
@@ -134,7 +134,7 @@ namespace EveOPreview.View
 				Anchor = AnchorStyles.Right,
 				DialogResult = DialogResult.Cancel
 			};
-			var confirm = new System.Windows.Forms.Button
+			var confirm = new SettingsButton
 			{
 				Name = "MouseHotkeyConfirmButton", AutoSize = true, Anchor = AnchorStyles.Right,
 				Text = this.LocalText("确认此组合", "Confirm combination")
@@ -150,6 +150,9 @@ namespace EveOPreview.View
 			this._altModifier.CheckedChanged += (sender, args) => this.UpdateMousePreset();
 			this._shiftModifier.CheckedChanged += (sender, args) => this.UpdateMousePreset();
 			this._mousePreset.SelectedIndex = 0;
+			SettingsStyle.StyleDialog(this);
+			confirm.Primary = true;
+			this._mousePreview.ForeColor = SettingsStyle.Blue;
 		}
 
 		private string LocalText(string chinese, string english) => this._chinese ? chinese : english;
@@ -166,7 +169,8 @@ namespace EveOPreview.View
 		{
 			base.OnShown(e);
 			if (!this._enableNativeMouseCapture || this.IsDisposed || !this.Visible || this._mouseListener != null) return;
-			this._mouseCaptureActive = this.ContainsFocus;
+			// Activated/Deactivate publish the lifecycle snapshot. ContainsFocus
+			// can still be false during Shown and must not overwrite activation.
 			try
 			{
 				this._mouseListener = new MouseInputListener(this.AcceptsMouseGesture, this.RecordMouseGesture);
@@ -219,6 +223,9 @@ namespace EveOPreview.View
 			}
 			finally { this._updatingPreset = false; }
 			this.UpdateMousePreset();
+			this._mouseStatus.ForeColor = SystemColors.ControlText;
+			this._mouseStatus.Text = string.Format(this.LocalText("已识别输入：{0}。请点击“确认此组合”录入。",
+				"Detected input: {0}. Choose Confirm combination to record it."), HotkeyGesture.Format(gesture));
 		}
 
 		private void UpdateMousePreset()

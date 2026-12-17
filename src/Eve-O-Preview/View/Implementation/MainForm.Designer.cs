@@ -66,30 +66,30 @@ namespace EveOPreview.View
 			Label NameLabel;
 			CaptionOnClientsStyleCombo = new ComboBox();
 			AnimationStyleCombo = new ComboBox();
-			MinimizeInactiveClientsCheckBox = new CheckBox();
-			EnableClientLayoutTrackingCheckBox = new CheckBox();
-			HideActiveClientThumbnailCheckBox = new CheckBox();
-			ShowThumbnailsAlwaysOnTopCheckBox = new CheckBox();
-			HideThumbnailsOnLostFocusCheckBox = new CheckBox();
-			EnablePerClientThumbnailsLayoutsCheckBox = new CheckBox();
-			MinimizeToTrayCheckBox = new CheckBox();
-			QuickSwitchEnabledCheckBox = new CheckBox();
+			MinimizeInactiveClientsCheckBox = new SettingsSwitch();
+			EnableClientLayoutTrackingCheckBox = new SettingsSwitch();
+			HideActiveClientThumbnailCheckBox = new SettingsSwitch();
+			ShowThumbnailsAlwaysOnTopCheckBox = new SettingsSwitch();
+			HideThumbnailsOnLostFocusCheckBox = new SettingsSwitch();
+			EnablePerClientThumbnailsLayoutsCheckBox = new SettingsSwitch();
+			MinimizeToTrayCheckBox = new SettingsSwitch();
+			QuickSwitchEnabledCheckBox = new SettingsSwitch();
 			QuickSwitchHintLabel = new Label();
 			DoNotDisplayPreviewColour = new Label();
 			PreventPreviewColorButton = new Panel();
-			PreventPreviewsCheckBox = new CheckBox();
-			ThumbnailSnapToGridCheckBox = new CheckBox();
+			PreventPreviewsCheckBox = new SettingsSwitch();
+			ThumbnailSnapToGridCheckBox = new SettingsSwitch();
 			ThumbnailSnapToGridSizeYNumericEdit = new NumericUpDown();
 			SnapYLabel = new Label();
 			ThumbnailSnapToGridSizeXNumericEdit = new NumericUpDown();
 			SnapXLabel = new Label();
-			LockThumbnailLocationCheckbox = new CheckBox();
+			LockThumbnailLocationCheckbox = new SettingsSwitch();
 			ThumbnailsWidthNumericEdit = new NumericUpDown();
 			ThumbnailsHeightNumericEdit = new NumericUpDown();
 			ThumbnailPresetLabel = new Label();
-			ThumbnailPresetTinyButton = new Button();
-			ThumbnailPresetCompactButton = new Button();
-			ThumbnailPresetStandardButton = new Button();
+			ThumbnailPresetTinyButton = new SettingsButton();
+			ThumbnailPresetCompactButton = new SettingsButton();
+			ThumbnailPresetStandardButton = new SettingsButton();
 			ThumbnailOpacityTrackBar = new TrackBar();
 			ZoomTabPage = new TabPage();
 			ZoomAnchorPanel = new Panel();
@@ -102,7 +102,7 @@ namespace EveOPreview.View
 			ZoomAanchorSRadioButton = new RadioButton();
 			ZoomAanchorERadioButton = new RadioButton();
 			ZoomAanchorSWRadioButton = new RadioButton();
-			EnableThumbnailZoomCheckBox = new CheckBox();
+			EnableThumbnailZoomCheckBox = new SettingsSwitch();
 			ThumbnailZoomFactorNumericEdit = new NumericUpDown();
 			CycleGroupIndicatorPositionLabel = new Label();
 			panel2 = new Panel();
@@ -116,7 +116,7 @@ namespace EveOPreview.View
 			CycleGroupIndicatorERadioButton = new RadioButton();
 			CycleGroupIndicatorSWRadioButton = new RadioButton();
 			LabelOverlayLabelFont = new Label();
-			btnLabelFont = new Button();
+			btnLabelFont = new SettingsButton();
 			OverlayPositionLabel = new Label();
 			OverlayLabelColourLabel = new Label();
 			OverlayLabelColorButton = new Panel();
@@ -132,26 +132,26 @@ namespace EveOPreview.View
 			OverlayLabelSWRadioButton = new RadioButton();
 			HighlightColorLabel = new Label();
 			ActiveClientHighlightColorButton = new Panel();
-			EnableActiveClientHighlightCheckBox = new CheckBox();
-			ShowThumbnailOverlaysCheckBox = new CheckBox();
-			ShowThumbnailFramesCheckBox = new CheckBox();
+			EnableActiveClientHighlightCheckBox = new SettingsSwitch();
+			ShowThumbnailOverlaysCheckBox = new SettingsSwitch();
+			ShowThumbnailFramesCheckBox = new SettingsSwitch();
 			CycleGroupTabPage = new TabPage();
 			CycleGroupSelectorComboBox = new ComboBox();
 			HotkeysForwardLabel = new Label();
 			HotkeysForwardListBox = new ListBox();
-			HotkeysForwardAddButton = new Button();
-			HotkeysForwardRemoveButton = new Button();
+			HotkeysForwardAddButton = new SettingsButton();
+			HotkeysForwardRemoveButton = new SettingsButton();
 			HotkeysBackwardLabel = new Label();
 			HotkeysBackwardListBox = new ListBox();
-			HotkeysBackwardAddButton = new Button();
-			HotkeysBackwardRemoveButton = new Button();
+			HotkeysBackwardAddButton = new SettingsButton();
+			HotkeysBackwardRemoveButton = new SettingsButton();
 			HotkeysClientsList = new CheckedListBox();
-			HotkeysClientUpButton = new Button();
-			HotkeysClientDownButton = new Button();
+			HotkeysClientUpButton = new SettingsButton();
+			HotkeysClientDownButton = new SettingsButton();
 			HotkeyReadmeTextBox = new TextBox();
-			HotkeySaveButton = new Button();
+			HotkeySaveButton = new SettingsButton();
 			HotkeyCaptureTextBox = new TextBox();
-			HotkeyCaptureButton = new Button();
+			HotkeyCaptureButton = new SettingsButton();
 			ThumbnailsList = new CheckedListBox();
 			LanguageTabPage = new TabPage();
 			LanguageLabel = new Label();
@@ -167,7 +167,7 @@ namespace EveOPreview.View
 			ExitMenuItem = new ToolStripMenuItem();
 			TitleMenuItem = new ToolStripMenuItem();
 			SeparatorMenuItem = new ToolStripSeparator();
-			ContentTabControl = new TabControl();
+			ContentTabControl = new SettingsTabs();
 			GeneralTabPage = new TabPage();
 			GeneralSettingsPanel = new Panel();
 			captionBarStyleLabel = new Label();
@@ -247,7 +247,7 @@ namespace EveOPreview.View
 			// 
 			// ContentTabControl
 			// 
-			ContentTabControl.Alignment = TabAlignment.Left;
+			ContentTabControl.Alignment = TabAlignment.Top;
 			ContentTabControl.Controls.Add(GeneralTabPage);
 			ContentTabControl.Controls.Add(ThumbnailTabPage);
 			ContentTabControl.Controls.Add(ZoomTabPage);
@@ -257,8 +257,7 @@ namespace EveOPreview.View
 			ContentTabControl.Controls.Add(LanguageTabPage);
 			ContentTabControl.Controls.Add(AboutTabPage);
 			ContentTabControl.Dock = DockStyle.Fill;
-			ContentTabControl.DrawMode = TabDrawMode.OwnerDrawFixed;
-			ContentTabControl.ItemSize = new Size(35, 120);
+			ContentTabControl.ItemSize = new Size(1, 1);
 			ContentTabControl.Location = new Point(0, 0);
 			ContentTabControl.Margin = new Padding(6, 7, 6, 7);
 			ContentTabControl.Multiline = true;
@@ -267,7 +266,6 @@ namespace EveOPreview.View
 			ContentTabControl.Size = new Size(704, 480);
 			ContentTabControl.SizeMode = TabSizeMode.Fixed;
 			ContentTabControl.TabIndex = 6;
-			ContentTabControl.DrawItem += ContentTabControl_DrawItem;
 			// 
 			// GeneralTabPage
 			// 

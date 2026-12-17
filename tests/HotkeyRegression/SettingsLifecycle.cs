@@ -119,6 +119,20 @@ internal static partial class Program
                 Call(form, "RestoreMainForm_Handler", null, EventArgs.Empty);
                 Application.DoEvents();
                 Check(form.Visible && form.WindowState == FormWindowState.Normal, "tray Settings restore displays the real form");
+                Control header = form.Controls.Find("GloryNavyHeader", true).Single();
+                Check(header.Controls.OfType<PictureBox>().Single().Bottom < header.ClientSize.Height,
+                    "scaled sidebar keeps the corporation badge inside its header");
+                if (percent == 100)
+                {
+                    ((Button)form.Controls.Find("WindowMinimize", true).Single()).PerformClick();
+                    Application.DoEvents();
+                    Check(!form.Visible, "yellow window control follows minimize-to-tray setting");
+                    Call(form, "RestoreMainForm_Handler", null, EventArgs.Empty);
+                    ((Button)form.Controls.Find("WindowClose", true).Single()).PerformClick();
+                    Application.DoEvents();
+                    Check(!form.Visible && !form.IsDisposed, "red window control preserves close-to-tray behavior");
+                    Call(form, "RestoreMainForm_Handler", null, EventArgs.Empty);
+                }
                 var tabs = (TabControl)form.Controls.Find("ContentTabControl", true).Single();
                 foreach (string language in new[] { "zh-CN", "en-US" })
                 {
@@ -144,8 +158,21 @@ internal static partial class Program
                     ExerciseCaptureButton(form, "QuickBackwardSetButton", Keys.Control | Keys.Shift | Keys.K);
                     ExerciseCaptureButton(form, "QuickHideSetButton", Keys.Escape);
                     Set(form, "QuickSwitchBackwardHotkey", "");
+                    bool mode = !config.UseRawMouseInput;
+                    ((CheckBox)form.Controls.Find("RawMouseCheckBox", true).Single()).Checked = mode;
+                    Check(config.UseRawMouseInput != mode, "changing mouse mode waits for explicit Apply");
                     Click(form, "QuickHotkeysApplyButton");
+                    Check(config.UseRawMouseInput == mode && form.UseRawMouseInput == mode, "Apply commits the staged mouse mode to the current profile");
                     Check(storage.Saves > 0, "quick Apply reaches the real presenter persistence boundary");
+                    var status = form.Controls.Find("QuickHotkeyStatusLabel", true).Single();
+                    string savedText = status.Text;
+                    storage.CanSave = false;
+                    Click(form, "QuickHotkeysApplyButton");
+                    Check(status.ForeColor == Color.Firebrick && status.Text.Length > 0 && status.Text != savedText &&
+                        config.UseRawMouseInput == mode, "failed save is distinct from a rejected or saved mouse binding");
+                    storage.CanSave = true;
+                    Click(form, "QuickHotkeysApplyButton");
+                    Check(status.Text == savedText && status.ForeColor != Color.Firebrick, "Apply retries persistence after a write failure");
                     SaveLifecycleScreenshot(form, "quick-" + language + "-" + percent);
 
                     form.AddThumbnails(new List<IThumbnailDescription> { new TestDescription { Title = "EVE - Lifecycle fake" } });
@@ -325,6 +352,8 @@ internal static partial class Program
         public int Saves { get; private set; }
         public void Load() => Loads++;
         public void Save() => Saves++;
+        public bool CanSave = true;
+        public bool TrySave() { Save(); return CanSave; }
         public void SetConfigurationFilename(string filename) { }
     }
 

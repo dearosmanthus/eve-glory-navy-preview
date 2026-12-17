@@ -258,6 +258,9 @@ namespace EveOPreview.Configuration.Implementation
 		[JsonProperty("QuickSwitchEnabled")]
 		public bool QuickSwitchEnabled { get; set; }
 
+		[JsonProperty("UseRawMouseInput")]
+		public bool UseRawMouseInput { get; set; }
+
 		[JsonProperty("QuickSwitchForwardHotkey")]
 		public string QuickSwitchForwardHotkey { get; set; }
 

@@ -33,6 +33,7 @@ namespace EveOPreview.Configuration
 		Dictionary<string, int> CycleGroup5ClientsOrder { get; set; }
 
 		bool QuickSwitchEnabled { get; set; }
+		bool UseRawMouseInput { get; set; }
 		string QuickSwitchForwardHotkey { get; set; }
 		string QuickSwitchBackwardHotkey { get; set; }
 		bool QuickHideEnabled { get; set; }

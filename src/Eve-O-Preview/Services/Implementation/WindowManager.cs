@@ -238,6 +238,7 @@ namespace EveOPreview.Services.Implementation
 			bool activated = ForegroundWindowActivator.TryActivate(handle, out string reason);
 			if (!activated)
 			{
+				EveOPreview.UI.Hotkeys.HotkeyInputDiagnostics.ReportActivationFailure(reason);
 				this.WriteToLog($"[{DateTime.Now:O}] Window activation not confirmed: target=0x{handle.ToInt64():X}; {reason}");
 			}
 			return activated;

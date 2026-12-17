@@ -403,6 +403,7 @@ namespace EveOPreview.Presenters
 
 		private void LoadQuickHotkeysToView()
 		{
+			this.View.UseRawMouseInput = this._configuration.UseRawMouseInput;
 			this.View.QuickSwitchForwardHotkey = this._configuration.QuickSwitchForwardHotkey ?? string.Empty;
 			this.View.QuickSwitchBackwardHotkey = this._configuration.QuickSwitchBackwardHotkey ?? string.Empty;
 			this.View.QuickHideHotkey = this._configuration.QuickHideHotkey ?? string.Empty;
@@ -502,6 +503,7 @@ namespace EveOPreview.Presenters
 
 		private void ApplyQuickHotkeys()
 		{
+			this._configuration.UseRawMouseInput = this.View.UseRawMouseInput;
 			this._configuration.QuickSwitchForwardHotkey = (this.View.QuickSwitchForwardHotkey ?? string.Empty).Trim();
 			this._configuration.QuickSwitchBackwardHotkey = (this.View.QuickSwitchBackwardHotkey ?? string.Empty).Trim();
 			this._configuration.QuickHideHotkey = (this.View.QuickHideHotkey ?? string.Empty).Trim();
@@ -526,11 +528,13 @@ namespace EveOPreview.Presenters
 				this.ReportHotkeyFailure(error);
 				return false;
 			}
-			this._configurationStorage.Save();
-			string message = LocalizationExtensions.GetString("Messages.HotkeysApplied", "Hotkeys saved and applied.");
-			if (setStatus == null) this.View.SetHotkeyStatus(message, true);
-			else setStatus(message, true);
-			return true;
+			bool saved = this._configurationStorage.TrySave();
+			string message = saved
+				? LocalizationExtensions.GetString("Messages.HotkeysApplied", "Hotkeys saved and applied.")
+				: LocalizationExtensions.GetString("Messages.HotkeysNotSaved", "Active but not saved. Check file access and apply again.");
+			if (setStatus == null) this.View.SetHotkeyStatus(message, saved);
+			else setStatus(message, saved);
+			return saved;
 		}
 
 		private void ReportHotkeyFailure(string error)

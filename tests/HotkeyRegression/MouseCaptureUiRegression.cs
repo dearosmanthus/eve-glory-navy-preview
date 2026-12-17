@@ -28,8 +28,10 @@ internal static partial class Program
                 ShowMouseCapture(owner, dialog, () =>
                 {
                     var presets = (ComboBox)dialog.Controls.Find("MouseHotkeyPresetCombo", true).Single();
-                    Check(presets.Items.Count == 5, "mouse capture offers two native side buttons, wheel press and two driver mappings");
-                    Check(presets.Items[3]!.ToString()!.Contains("F13") && presets.Items[4]!.ToString()!.Contains("F14"), "side buttons three and four explicitly require F13/F14 driver mappings");
+                    Check(presets.Items.Count == 5, "mouse capture offers native side buttons, wheel press and optional keyboard mapping examples");
+                    Check(presets.Items[3]!.ToString()!.Contains("F13") && presets.Items[4]!.ToString()!.Contains("F14")
+                        && !presets.Items[3]!.ToString()!.Contains("侧键 3") && !presets.Items[4]!.ToString()!.Contains("侧键 4"),
+                        "F13/F14 are optional examples rather than fixed physical side-button assignments");
                     Check(dialog.Owner == owner && dialog.TopMost && !MouseUiIsWindowEnabled(owner.Handle), "mouse capture modal owns and natively disables its topmost owner");
                     Check(MouseCaptureListener(dialog) == null, "isolated mouse capture never installs a native listener");
                     for (int index = 0; index < presets.Items.Count; index++)
@@ -69,6 +71,8 @@ internal static partial class Program
                 });
                 Check(dialog.DialogResult == DialogResult.Cancel && Get(dialog, "CapturedHotkey") == null, "cancelling a recorded mouse candidate preserves the prior binding");
             }
+
+            MouseCaptureListenerDispatchTests(owner);
 
             using (var dialog = NewMouseCapture(false))
             {
@@ -127,6 +131,25 @@ internal static partial class Program
                 {
                     string status = dialog.Controls.Find("MouseCaptureStatusLabel", true).Single().Text;
                     Check(MouseCaptureListener(dialog) != null || status.Contains("error", StringComparison.OrdinalIgnoreCase) || status.Contains("错误"), "default modal starts the listener or reports an actionable install failure");
+                    // Reproduce the event ordering, without SendInput or touching
+                    // another process: activation has been published while the
+                    // HWND focus query is still false. Shown must not overwrite
+                    // the lifecycle snapshot with that transient focus query.
+                    Call(dialog, "StopMouseCapture");
+                    dialog.Enabled = false;
+                    MouseUiSetFocus(IntPtr.Zero); // Only this test thread's own focus, never another process.
+                    Call(dialog, "OnDeactivate", EventArgs.Empty);
+                    Check(!dialog.ContainsFocus, "activation ordering fixture has no native child focus");
+                    Call(dialog, "OnActivated", EventArgs.Empty);
+                    Check((bool)Call(dialog, "AcceptsMouseGesture", Keys.XButton1)!, "activation publishes recording before Shown");
+                    Call(dialog, "OnShown", EventArgs.Empty);
+                    Check((bool)Call(dialog, "AcceptsMouseGesture", Keys.XButton1)!, "Shown preserves an activation already published despite transient ContainsFocus=false");
+                    Call(dialog, "OnDeactivate", EventArgs.Empty);
+                    Call(dialog, "OnShown", EventArgs.Empty);
+                    Check(!(bool)Call(dialog, "AcceptsMouseGesture", Keys.XButton1)!, "Shown cannot reactivate recording after deactivation");
+                    dialog.Enabled = true;
+                    Call(dialog, "OnActivated", EventArgs.Empty);
+                    Check((bool)Call(dialog, "AcceptsMouseGesture", Keys.XButton1)!, "capture can reactivate after Shown and deactivation");
                     PressDialogKey(dialog, Keys.Escape);
                 });
                 Check(MouseCaptureListener(dialog) == null, "closing default capture releases the native mouse listener");
@@ -141,28 +164,87 @@ internal static partial class Program
 
     private static object? MouseCaptureListener(Form dialog) => dialog.GetType().GetField("_mouseListener", Any)!.GetValue(dialog);
 
+    private static void MouseCaptureListenerDispatchTests(Form owner)
+    {
+        using var dialog = NewMouseCapture(false);
+        ShowMouseCapture(owner, dialog, () =>
+        {
+            Type listenerType = T("EveOPreview.UI.Hotkeys.MouseInputListener");
+            var accepts = (Func<Keys, bool>)Delegate.CreateDelegate(typeof(Func<Keys, bool>), dialog, dialog.GetType().GetMethod("AcceptsMouseGesture", Any)!);
+            var pressed = (Action<Keys>)Delegate.CreateDelegate(typeof(Action<Keys>), dialog, dialog.GetType().GetMethod("RecordMouseGesture", Any)!);
+            object listener = Activator.CreateInstance(listenerType, Any, null, new object[] { accepts, pressed }, null)!;
+            dialog.GetType().GetField("_mouseListener", Any)!.SetValue(dialog, listener);
+            Check(listenerType.GetField("_thread", Any)!.GetValue(listener) == null,
+                "isolated listener dispatch does not start a native hook thread");
+
+            Call(dialog, "OnActivated", EventArgs.Empty);
+            Check((bool)Call(listener, "ProcessInput", Keys.XButton2, true, Keys.Control, false)!,
+                "active capture accepts a real listener input-state transition");
+            Application.DoEvents();
+            string preview = dialog.Controls.Find("MouseHotkeyPreviewLabel", true).Single().Text;
+            string status = dialog.Controls.Find("MouseCaptureStatusLabel", true).Single().Text;
+            Check(preview.Contains("XButton2") && preview.Contains("Ctrl"), "listener dispatch delivers the actual mouse candidate to the dialog UI");
+            Check(status.Contains("XButton2") && status.Contains("已识别"), "listener dispatch identifies the received input separately from preset selection");
+            Call(listener, "ProcessInput", Keys.XButton2, false, Keys.None, false);
+
+            Call(dialog, "OnDeactivate", EventArgs.Empty);
+            Check(!accepts(Keys.XButton1), "deactivated dialog refuses global mouse capture");
+            Check(!(bool)Call(listener, "ProcessInput", Keys.XButton1, true, Keys.None, false)!,
+                "deactivated listener input is not suppressed");
+            Call(listener, "ProcessInput", Keys.XButton1, false, Keys.None, false);
+
+            Call(dialog, "OnActivated", EventArgs.Empty);
+            Check((bool)Call(listener, "ProcessInput", Keys.MButton, true, Keys.Shift, false)!,
+                "reactivated dialog accepts input without reopening the capture window");
+            Call(dialog, "OnDeactivate", EventArgs.Empty);
+            Application.DoEvents();
+            Check(dialog.Controls.Find("MouseHotkeyPreviewLabel", true).Single().Text == preview,
+                "deactivation invalidates an already queued mouse candidate before it reaches the UI");
+            Call(listener, "ProcessInput", Keys.MButton, false, Keys.None, false);
+
+            Call(dialog, "OnActivated", EventArgs.Empty);
+            Call(listener, "ProcessInput", Keys.MButton, true, Keys.Shift, false);
+            Application.DoEvents();
+            Check(dialog.Controls.Find("MouseHotkeyPreviewLabel", true).Single().Text.Contains("MButton"),
+                "reactivated listener resumes candidate delivery after invalidating stale input");
+            Call(listener, "ProcessInput", Keys.MButton, false, Keys.None, false);
+            Check(dialog.DialogResult == DialogResult.None && Get(dialog, "CapturedHotkey") == null,
+                "listener-delivered candidate still requires explicit confirmation");
+            Click(dialog, "MouseHotkeyConfirmButton");
+        });
+        Check(dialog.DialogResult == DialogResult.OK && Parse((string)Get(dialog, "CapturedHotkey")!).Key == (Keys.Shift | Keys.MButton),
+            "confirmation records the exact listener-delivered input");
+        Check(MouseCaptureListener(dialog) == null, "listener dispatch fixture releases its dispatcher on modal close");
+    }
+
     private static void ShowMouseCapture(Form owner, Form dialog, Action action)
     {
         Exception? error = null;
+        bool actionScheduled = false;
         dialog.StartPosition = FormStartPosition.Manual;
         dialog.Location = new Point(-10000, -10000);
-        dialog.Shown += (_, _) => dialog.BeginInvoke((Action)(() =>
+        dialog.Shown += (_, _) =>
         {
-            try { action(); }
-            catch (Exception exception) { error = exception; }
-            finally
+            if (actionScheduled) return;
+            actionScheduled = true;
+            dialog.BeginInvoke((Action)(() =>
             {
-                // ShowDialog consumes a non-None result when control returns
-                // to its message loop; Close need not make Visible false here.
-                // Never turn a correctly accepted OK into test-cleanup Cancel.
-                Console.WriteLine($"MOUSE MODAL action completed: result={dialog.DialogResult}, visible={dialog.Visible}, captured={Get(dialog, "CapturedHotkey") ?? "null"}");
-                if (dialog.Visible && dialog.DialogResult == DialogResult.None)
+                try { action(); }
+                catch (Exception exception) { error = exception; }
+                finally
                 {
-                    dialog.DialogResult = DialogResult.Cancel;
-                    dialog.Close();
+                    // ShowDialog consumes a non-None result when control returns
+                    // to its message loop; Close need not make Visible false here.
+                    // Never turn a correctly accepted OK into test-cleanup Cancel.
+                    Console.WriteLine($"MOUSE MODAL action completed: result={dialog.DialogResult}, visible={dialog.Visible}, captured={Get(dialog, "CapturedHotkey") ?? "null"}");
+                    if (dialog.Visible && dialog.DialogResult == DialogResult.None)
+                    {
+                        dialog.DialogResult = DialogResult.Cancel;
+                        dialog.Close();
+                    }
                 }
-            }
-        }));
+            }));
+        };
         dialog.ShowDialog(owner);
         if (error != null) throw error;
     }
@@ -170,4 +252,7 @@ internal static partial class Program
     [DllImport("user32.dll", EntryPoint = "IsWindowEnabled")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool MouseUiIsWindowEnabled(IntPtr window);
+
+    [DllImport("user32.dll", EntryPoint = "SetFocus")]
+    private static extern IntPtr MouseUiSetFocus(IntPtr window);
 }

@@ -46,6 +46,39 @@ internal static partial class Program
             bool stale = (bool)Call(manager, "SwitchActiveClient", b.Id, b.Title, false)!;
             Check(!stale && native.Attempts == attempts && native.Foreground == (IntPtr)1199,
                 "passive thumbnail refresh never reclaims focus from a stale foreground snapshot");
+            native.Foreground = a.Id;
+            native.Minimized.Clear();
+            var order = new Dictionary<string, int> { [a.Title] = 1, [b.Title] = 2 };
+            native.Reject = true;
+            Call(manager, "CycleNextClient", false, order);
+            Check(native.Foreground == a.Id && native.Minimized.Count == 0 && ReferenceEquals(Call(manager, "GetActiveClient"), b),
+                "rejected fast switch from uncached foreground does not commit or minimize");
+            native.Reject = false;
+            Call(manager, "CycleNextClient", false, order);
+            Check(native.Foreground == b.Id && native.Minimized.SequenceEqual(new[] { a.Id }),
+                "previous from manually selected A minimizes only actual A even when B is cached");
+            native.Foreground = (IntPtr)1199;
+            Call(manager, "CycleNextClient", true, order);
+            Check(native.Foreground == a.Id, "external foreground continues from last known EVE client");
+
+            config.MinimizeInactiveClients = false;
+            Call(manager, "SwitchActiveClient", a.Id, "EVE", false);
+            b.Title = "EVE";
+            Call(manager, "SetActive", new KeyValuePair<IntPtr, IThumbnailView>(b.Id, b));
+            b.Title = "EVE - Focus B";
+            var bFirst = new Dictionary<string, int> { [b.Title] = 1, [a.Title] = 2 };
+            Call(manager, "CycleNextClient", true, bFirst);
+            Check(native.Foreground == a.Id, "login HWND renamed to first member no longer cycles to itself");
+            a.Title = "EVE - Renamed";
+            Call(manager, "SwitchActiveClient", a.Id, a.Title, false);
+            var snapshot = ((IntPtr, string))manager.GetType().GetField("_activeClient", Any)!.GetValue(manager)!;
+            Check(snapshot.Item2 == a.Title, "passive observation updates a renamed active client without reactivation");
+            config.MinimizeInactiveClients = true;
+            native.Minimized.Clear();
+            native.LostForeground = true;
+            Call(manager, "SetActive", new KeyValuePair<IntPtr, IThumbnailView>(b.Id, b));
+            Check(native.Minimized.Count == 0 && ReferenceEquals(Call(manager, "GetActiveClient"), a),
+                "a newer foreground change cancels delayed minimization and highlight commit");
         }
         finally { Call(manager, "Stop"); }
 
@@ -79,6 +112,7 @@ internal static partial class Program
     private sealed class RejectingActivationWindowManager : IWindowManager
     {
         public bool Reject { get; set; }
+        public bool LostForeground { get; set; }
         public IntPtr Foreground { get; set; }
         public int Attempts { get; private set; }
         public List<IntPtr> Minimized { get; } = new();
@@ -92,6 +126,7 @@ internal static partial class Program
         public bool TryActivateWindow(IntPtr handle, AnimationStyle animation, bool focus)
         {
             ActivateWindow(handle, animation, focus);
+            if (LostForeground) Foreground = (IntPtr)1199;
             return !Reject;
         }
         public void MinimizeWindow(IntPtr handle, AnimationStyle animation, bool enableAnimation) => Minimized.Add(handle);

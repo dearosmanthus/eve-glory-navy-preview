@@ -168,7 +168,8 @@ namespace EveOPreview.Services.Implementation
 			if (accepted) return this.ObserveForeground(request);
 			IntPtr foreground = this._native.GetForegroundWindow();
 			if (foreground == request.Target) return Success();
-			if (foreground == IntPtr.Zero || foreground != originalForeground) return Failure("foreground-changed");
+			if (foreground == IntPtr.Zero) return this.ObserveTransition(request);
+			if (foreground != originalForeground) return Failure("foreground-changed");
 			if (this._native.IsOwnProcessWindow(foreground)) return Failure("own-process-input-not-attached");
 			if (!this.Ping(request, foreground)) return Failure(request.Expired ? "activation-timeout" : "foreground-not-responding");
 			if (request.Expired) return Failure("activation-timeout");
@@ -198,8 +199,25 @@ namespace EveOPreview.Services.Implementation
 			}
 			if (Volatile.Read(ref this._unsafeAttachment) != 0) return Failure("input-detach-failed");
 			if (request.Expired || !attempted) return Failure("activation-timeout");
-			return accepted ? this.ObserveForeground(request)
-				: (this._native.GetForegroundWindow() == request.Target ? Success() : Failure("foreground-access-denied"));
+			if (accepted) return this.ObserveForeground(request);
+			IntPtr afterRetry = this._native.GetForegroundWindow();
+			if (afterRetry == IntPtr.Zero) return this.ObserveTransition(request);
+			return afterRetry == request.Target ? Success() : Failure("foreground-access-denied");
+		}
+
+		// There can be an interval with no foreground during a window handoff.
+		// Only observe it: never retry against a different foreground window.
+		private ActivationResult ObserveTransition(Request request)
+		{
+			long until = Environment.TickCount64 + 80;
+			while (!request.Expired && Environment.TickCount64 < until)
+			{
+				IntPtr current = this._native.GetForegroundWindow();
+				if (current == request.Target) return Success();
+				if (current != IntPtr.Zero) return Failure("foreground-changed");
+				Thread.Sleep(Math.Min(5, request.RemainingMilliseconds));
+			}
+			return Failure("activation-not-confirmed");
 		}
 
 		private bool Ping(Request request, IntPtr window)

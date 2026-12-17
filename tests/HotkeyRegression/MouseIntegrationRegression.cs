@@ -52,9 +52,16 @@ internal static partial class Program
             IThumbnailView a = MakeView(901, "EVE - Mouse A"), b = MakeView(902, "EVE - Mouse B"), c = MakeView(903, "EVE - Mouse C");
             views.Add(a.Id, a); views.Add(b.Id, b); views.Add(c.Id, c);
             Call(manager, "SynchronizeClientHotkeys");
+            Type diagnostics = T("EveOPreview.UI.Hotkeys.HotkeyInputDiagnostics");
+            diagnostics.GetMethod("Start", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, new object[] { 30000 });
             Check(QueueRuntimeMouse(role) && windows.Activated.Count == 0, "online mouse role queues without synchronous action");
             Application.DoEvents();
             Check(windows.Activated.SequenceEqual(new[] { b.Id }), "real mouse dispatch activates exactly its fake role");
+            string[] trace = (string[])diagnostics.GetMethod("Snapshot", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null)!;
+            string[] stages = { "Mouse input", "Mouse accepted", "Mouse queued", "Hotkey dispatched", "Activation confirmed", "Action handled" };
+            Check(stages.All(stage => trace.Any(line => line.Contains("[" + stage + "]"))),
+                "real mouse-to-manager path reports input matching dispatch and activation stages");
+            diagnostics.GetMethod("Stop", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
             Check(QueueRuntimeMouse(forward), "bound next side key is consumed");
             Application.DoEvents();
             Check(windows.Activated.Last() == c.Id, "side key next routes B to C");
@@ -62,6 +69,15 @@ internal static partial class Program
             Check(windows.Activated.Last() == b.Id, "second side key previous routes C to B");
             QueueRuntimeMouse(groupKey); Application.DoEvents();
             Check(windows.Activated.Last() == c.Id, "mouse group hotkey respects named group member order");
+            // A user switches to A manually while the last timer snapshot is still C.
+            windows.Activated.Add(a.Id);
+            int manual = windows.Activated.Count;
+            QueueRuntimeMouse(forward); Application.DoEvents();
+            Check(windows.Activated.Count == manual + 1 && windows.Activated.Last() == b.Id,
+                "immediate side key after manual focus on A selects B without a preview click");
+            windows.Activated.Add(a.Id);
+            QueueRuntimeMouse(groupKey); Application.DoEvents();
+            Check(windows.Activated.Last() == c.Id, "group side key also starts at actual foreground");
             QueueRuntimeMouse(hide); Application.DoEvents();
             Check((bool)manager.GetType().GetField("_quickHideActive", Any)!.GetValue(manager)!, "wheel press toggles quick hide through real dispatch");
             QueueRuntimeMouse(hide); Application.DoEvents();
@@ -95,6 +111,27 @@ internal static partial class Program
             Check(!Apply(manager, out string duplicate) && duplicate.Length > 0 && config.CycleGroups[0].BackwardHotkeys.Count == 0,
                 "duplicate between quick mouse key and group rejects complete edit");
 
+            Check(!config.UseRawMouseInput, "existing profiles keep the suppressing mouse listener by default");
+            config.UseRawMouseInput = true;
+            Check(Apply(manager, out _) && RuntimeMouseListener()?.GetType().Name == "RawMouseInput",
+                "compatibility mode replaces the runtime mouse source");
+            object raw = RuntimeMouseListener()!;
+            before = windows.Activated.Count;
+            windows.Activated.Add(c.Id);
+            Call(raw, "ProcessButtons", (ushort)0x0040, mods, false);
+            Call(raw, "ProcessButtons", (ushort)0x0080, Keys.None, false);
+            Application.DoEvents();
+            Check(windows.Activated.Count == before + 2 && windows.Activated.Last() == a.Id,
+                "background side button selects one next client from the live foreground");
+            using (var conflict = new NativeOwner(busy))
+            {
+                config.UseRawMouseInput = false;
+                config.QuickSwitchBackwardHotkey = new KeysConverter().ConvertToInvariantString(busy)!;
+                Check(conflict.Registered && !Apply(manager, out _) && config.UseRawMouseInput
+                    && RuntimeMouseListener()?.GetType().Name == "RawMouseInput",
+                    "failed source swap restores the previous input mode and registration");
+            }
+
             // Existing JSON strings need no migration for native or driver keys.
             config.SetClientHotkey("EVE - Side 3", Keys.F13);
             config.SetClientHotkey("EVE - Side 4", Keys.F14);
@@ -103,6 +140,10 @@ internal static partial class Program
             Call(New("EveOPreview.Configuration.Implementation.ConfigurationStorage", appConfig, config), "Save");
             var reloaded = (IThumbnailConfiguration)Config();
             Call(New("EveOPreview.Configuration.Implementation.ConfigurationStorage", appConfig, reloaded), "Load");
+            Check(reloaded.UseRawMouseInput, "profile round trip preserves background mouse mode");
+            config.UseRawMouseInput = false;
+            Check(Apply(manager, out _) && RuntimeMouseListener()?.GetType().Name == "MouseInputListener",
+                "switching back restores the original suppressing listener");
             Check(Parse(reloaded.QuickSwitchForwardHotkey).Key == forward && Parse(reloaded.QuickHideHotkey).Key == hide
                 && reloaded.GetClientHotkey("EVE - Side 3") == Keys.F13 && reloaded.GetClientHotkey("EVE - Side 4") == Keys.F14,
                 "JSON round trip preserves native mouse and F13/F14 driver mapping strings");

@@ -108,7 +108,12 @@ namespace EveOPreview.Services
 		{
 			System.Diagnostics.Debug.WriteLine($"SetActive {newClient.Value.Title}");
 			IThumbnailView previous = this.GetActiveClient();
-			if (!this.SwitchActiveClient(newClient.Key, newClient.Value.Title)) return;
+			if (!this.SwitchActiveClient(newClient.Key, newClient.Value.Title))
+			{
+				HotkeyInputDiagnostics.ReportOutcome("Activation failed");
+				return;
+			}
+			HotkeyInputDiagnostics.ReportOutcome("Activation confirmed");
 			previous?.ClearBorder();
 
 			newClient.Value.SetHighlight();
@@ -201,6 +206,12 @@ namespace EveOPreview.Services
 
 		public void CycleNextClient(bool isForwards, Dictionary<string, int> cycleOrder)
 		{
+			// Manual switches and login -> character changes can both precede the
+			// next thumbnail refresh. Resolve the origin without committing a switch.
+			IntPtr foreground = this._windowManager.GetForegroundWindowHandle();
+			if (!this._thumbnailViews.TryGetValue(foreground, out IThumbnailView origin))
+				origin = this.GetActiveClient();
+			string originTitle = origin?.Title;
 			IOrderedEnumerable<KeyValuePair<string, int>> clientOrder;
 			Dictionary<string, int> _cycleOrder = cycleOrder == null ? new Dictionary<string, int>() : new Dictionary<string, int>(cycleOrder);
 
@@ -225,30 +236,22 @@ namespace EveOPreview.Services
 			}
 
 			bool setNextClient = false;
-			IThumbnailView lastClient = null;
 
 			foreach (var t in clientOrder)
 			{
-				if (t.Key == _activeClient.Title && t.Key != DEFAULT_CLIENT_TITLE)
+				if (t.Key == originTitle && t.Key != DEFAULT_CLIENT_TITLE)
 				{
 					setNextClient = true;
-					lastClient = _thumbnailViews.FirstOrDefault(x => x.Value.Title == t.Key).Value;
 					continue;
 				}
 
 				// cycle through login screens ?
-				if (t.Key == _activeClient.Title && t.Key == DEFAULT_CLIENT_TITLE)
+				if (t.Key == originTitle && t.Key == DEFAULT_CLIENT_TITLE)
 				{
-					lastClient = _thumbnailViews.FirstOrDefault(x => x.Value.Title == t.Key && x.Value.Id == _activeClient.Handle).Value;
-					if (lastClient == null)
-					{
-						setNextClient = true;
-						continue;
-					}
 					var possibleClients = (isForwards ? _thumbnailViews.OrderBy(x => x.Value.Id.ToInt64()) : _thumbnailViews.OrderByDescending(x => x.Value.Id.ToInt64())).Where(x => x.Value.Title == t.Key && ! x.Value.IsExcludedFromCycleGroup);
 					foreach (var pc in possibleClients)
 					{
-						if ( pc.Value.Id.Equals(lastClient.Id) )
+						if (pc.Value.Id == origin.Id)
 						{
 							setNextClient = true;
 							continue;
@@ -298,6 +301,7 @@ namespace EveOPreview.Services
 			}
 
 			// unable to select anything !
+			HotkeyInputDiagnostics.ReportOutcome("No available target");
 			return;
 		}
 
@@ -307,6 +311,7 @@ namespace EveOPreview.Services
 			public string Description { get; }
 			public Action Execute { get; }
 			public string ClientTitle { get; }
+			public bool UseRawMouseInput { get; init; }
 
 			public HotkeyBinding(Keys key, string description, Action execute, string clientTitle)
 			{
@@ -345,7 +350,7 @@ namespace EveOPreview.Services
 					return;
 				}
 				assigned.Add(key, description);
-				bindings.Add(new HotkeyBinding(key, description, action, clientTitle));
+				bindings.Add(new HotkeyBinding(key, description, action, clientTitle) { UseRawMouseInput = settings.UseRawMouseInput });
 			}
 
 			if (settings.QuickSwitchEnabled)
@@ -430,7 +435,7 @@ namespace EveOPreview.Services
 					registered.Add(binding);
 					continue;
 				}
-				var handler = new HotkeyHandler(IntPtr.Zero, binding.Key);
+				var handler = new HotkeyHandler(IntPtr.Zero, binding.Key) { UseRawMouseInput = binding.UseRawMouseInput };
 				handler.Pressed += (object sender, HandledEventArgs args) =>
 				{
 					binding.Execute();
@@ -684,6 +689,8 @@ namespace EveOPreview.Services
 					clientHotkeysChanged = true;
 					viewsRemoved.Add(view.Title);
 					view.Title = process.Title;
+					if (this._activeClient.Handle == view.Id)
+						this._activeClient = (view.Id, view.Title);
 					viewsAdded.Add(view.Title);
 
 					this.ApplyClientLayout(view);
@@ -742,13 +749,8 @@ namespace EveOPreview.Services
 			bool isClientWindow = this.IsClientWindowActive(foregroundWindowHandle);
 			bool isMainWindowActive = this.IsMainWindowActive(foregroundWindowHandle);
 
-			if (foregroundWindowHandle == this._activeClient.Handle)
+			if (this._thumbnailViews.TryGetValue(foregroundWindowHandle, out IThumbnailView foregroundView))
 			{
-				foregroundWindowTitle = this._activeClient.Title;
-			}
-			else if (this._thumbnailViews.TryGetValue(foregroundWindowHandle, out IThumbnailView foregroundView))
-			{
-				// This code will work only on Alt+Tab switch between clients
 				foregroundWindowTitle = foregroundView.Title;
 			}
 			else if (!isClientWindow)
@@ -959,25 +961,29 @@ namespace EveOPreview.Services
 		{
 			// An internally selected client need not still own foreground after
 			// the user has interacted with another application or game window.
-			if (this._windowManager.GetForegroundWindowHandle() != foregroundClientHandle)
+			IntPtr actualForeground = this._windowManager.GetForegroundWindowHandle();
+			IThumbnailView previous = this.GetActiveClient();
+			if (actualForeground != foregroundClientHandle)
 			{
 				if (!requestActivation) return false;
+				if (this._thumbnailViews.TryGetValue(actualForeground, out IThumbnailView actualClient))
+					previous = actualClient;
 #if LINUX
 				if (!this._windowManager.TryActivateWindow(foregroundClientHandle, foregroundClientTitle, true)) return false;
 #else
 				if (!this._windowManager.TryActivateWindow(foregroundClientHandle, this._configuration.WindowsAnimationStyle, true)) return false;
 #endif
 			}
-			if (this._activeClient.Handle == foregroundClientHandle) return true;
 			System.Diagnostics.Debug.WriteLine($"SwitchActiveClient {foregroundClientTitle}");
 
 			// Minimize the currently active client if needed
-			if (this._configuration.MinimizeInactiveClients && !this._configuration.KeepMinimizedClientsLive && !this._configuration.IsPriorityClient(this._activeClient.Title))
+			if (previous != null && previous.Id != foregroundClientHandle && this._configuration.MinimizeInactiveClients
+				&& !this._configuration.KeepMinimizedClientsLive && !this._configuration.IsPriorityClient(previous.Title))
 			{
-				System.Diagnostics.Debug.WriteLine($"Calling MinimizeWindow {this._activeClient.Title}");
-
-					System.Threading.Thread.Sleep(20);
-					this._windowManager.MinimizeWindow(this._activeClient.Handle, this._configuration.WindowsAnimationStyle, false);
+				System.Diagnostics.Debug.WriteLine($"Calling MinimizeWindow {previous.Title}");
+				System.Threading.Thread.Sleep(20);
+				if (this._windowManager.GetForegroundWindowHandle() != foregroundClientHandle) return false;
+				this._windowManager.MinimizeWindow(previous.Id, this._configuration.WindowsAnimationStyle, false);
 			}
 
 			this._activeClient = (foregroundClientHandle, foregroundClientTitle);

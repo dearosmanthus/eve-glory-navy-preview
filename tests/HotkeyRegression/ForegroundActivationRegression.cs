@@ -26,6 +26,14 @@ internal static partial class Program
             Check(ActivateFixture(worker, asynchronous.Target, out _), "accepted activation waits for asynchronous foreground observation");
             Check(asynchronous.SetCalls == 1 && asynchronous.Attachments.Count == 0, "asynchronous success neither attaches nor retries activation");
         }
+        var gap = new ForegroundFake { TransitionOnRefusal = true };
+        using (var worker = NewForegroundWorker(gap))
+            Check(ActivateFixture(worker, gap.Target, out _) && gap.SetCalls == 1 && gap.Attachments.Count == 0,
+                "transient empty foreground waits for the actual target without reattaching");
+        var missing = new ForegroundFake { TransitionOnRefusal = true, NeverObserve = true };
+        using (var worker = NewForegroundWorker(missing))
+            Check(!ActivateFixture(worker, missing.Target, out string reason) && reason == "activation-not-confirmed"
+                && missing.SetCalls == 1 && missing.Attachments.Count == 0, "empty foreground alone cannot confirm activation");
         var fallback = new ForegroundFake { AcceptAttached = true };
         using (var worker = NewForegroundWorker(fallback))
         {
@@ -132,6 +140,7 @@ internal static partial class Program
         internal readonly IntPtr Target = new IntPtr(100);
         internal IntPtr Foreground = new IntPtr(200);
         internal bool AcceptPlain, AcceptAttached, DelayObservation, NeverObserve, ChangeForegroundOnPlainSet, ThrowOnAttachedSet;
+        internal bool TransitionOnRefusal;
         internal bool AllowAttach = true, AllowDetach = true, Responsive = true, ValidTarget = true, OwnForeground;
         internal ManualResetEventSlim? BlockPlainSet;
         internal int SetCalls;
@@ -162,6 +171,7 @@ internal static partial class Program
             if (attached && ThrowOnAttachedSet) throw new InvalidOperationException("fixture native failure");
             if (!attached && ChangeForegroundOnPlainSet) Foreground = new IntPtr(300);
             bool accept = attached ? AcceptAttached : AcceptPlain;
+            if (!accept && TransitionOnRefusal) { Foreground = IntPtr.Zero; pending = true; }
             if (accept)
             {
                 if (DelayObservation || NeverObserve) pending = true;

@@ -27,6 +27,7 @@ namespace EveOPreview.View
 		bool HideThumbnailsOnLostFocus { get; set; }
 		bool EnablePerClientThumbnailLayouts { get; set; }
 		bool QuickSwitchEnabled { get; set; }
+		bool UseRawMouseInput { get; set; }
 		bool QuickHideEnabled { get; set; }
 		bool KeepMinimizedClientsLive { get; set; }
 		string QuickSwitchForwardHotkey { get; set; }

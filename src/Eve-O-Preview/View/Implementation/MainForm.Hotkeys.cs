@@ -21,6 +21,13 @@ namespace EveOPreview.View
 		private string _selectedClientHotkey = string.Empty;
 		private int _settingsDialogDepth;
 		private readonly System.Collections.Generic.Stack<Form> _settingsDialogs = new System.Collections.Generic.Stack<Form>();
+		private HotkeyDiagnosticsForm _inputDiagnosticsForm;
+		private CheckBox _rawMouse;
+		public bool UseRawMouseInput
+		{
+			get => this._rawMouse.Checked;
+			set => this._rawMouse.Checked = value;
+		}
 
 		public string QuickSwitchForwardHotkey
 		{
@@ -81,7 +88,7 @@ namespace EveOPreview.View
 
 		private static string DisplayHotkey(string hotkey)
 		{
-			return string.IsNullOrWhiteSpace(hotkey)
+			return string.IsNullOrWhiteSpace(hotkey) || hotkey.Equals("(none)", StringComparison.OrdinalIgnoreCase)
 				? LocalizationExtensions.GetString("Messages.HotkeyNotAssigned", "Not assigned")
 				: hotkey.Replace("Control", "Ctrl");
 		}
@@ -96,8 +103,9 @@ namespace EveOPreview.View
 
 		private static System.Windows.Forms.Button HotkeyButton(string name, string text, Action click)
 		{
-			var button = new System.Windows.Forms.Button
+			var button = new SettingsButton
 			{
+				Primary = name.EndsWith("ApplyButton"),
 				Name = name,
 				Text = text,
 				AutoSize = true,
@@ -118,7 +126,7 @@ namespace EveOPreview.View
 				AutoSize = true,
 				Dock = DockStyle.Fill,
 				ForeColor = hint ? SystemColors.GrayText : SystemColors.ControlText,
-				Margin = new Padding(3, 5, 3, 5)
+				Margin = hint ? new Padding(3, 2, 3, 4) : new Padding(3, 5, 3, 5)
 			};
 		}
 
@@ -155,34 +163,56 @@ namespace EveOPreview.View
 			var scroll = new Panel { Name = "QuickActionsScrollPanel", Dock = DockStyle.Fill, AutoScroll = true };
 			scroll.Margin = Padding.Empty;
 			host.Controls.Add(scroll, 0, 0);
-			var layout = HotkeyVerticalLayout();
-			scroll.Controls.Add(layout);
+			panel.BackColor = SettingsStyle.Canvas;
+			var layout = SettingsStack(scroll);
+			var switchGroup = new SettingsGroup();
+			AddHotkeyLayoutRow(layout, switchGroup);
 			Label switchHint = this.Controls.Find("QuickSwitchHintLabel", true).OfType<Label>().First();
+			this.QuickSwitchEnabledCheckBox.Dock = DockStyle.Fill;
 			this.QuickSwitchEnabledCheckBox.Margin = new Padding(3, 5, 3, 3);
 			this.QuickSwitchEnabledCheckBox.Text = "Enable quick switch";
-			AddHotkeyLayoutRow(layout, this.QuickSwitchEnabledCheckBox);
+			AddHotkeyLayoutRow(switchGroup, this.QuickSwitchEnabledCheckBox);
 			switchHint.Dock = DockStyle.Fill;
 			switchHint.Margin = new Padding(3, 0, 3, 8);
-			AddHotkeyLayoutRow(layout, switchHint);
-			AddHotkeyLayoutRow(layout, this.CreateQuickHotkeyRow("QuickBackward", "Previous client", () => this.QuickSwitchBackwardHotkey, value => this.QuickSwitchBackwardHotkey = value, "Control+Alt+Left", out this._quickBackwardTextBox));
-			AddHotkeyLayoutRow(layout, this.CreateQuickHotkeyRow("QuickForward", "Next client", () => this.QuickSwitchForwardHotkey, value => this.QuickSwitchForwardHotkey = value, "Control+Alt+Right", out this._quickForwardTextBox));
+			AddHotkeyLayoutRow(switchGroup, switchHint);
+			AddHotkeyLayoutRow(switchGroup, this.CreateQuickHotkeyRow("QuickBackward", "Previous client", () => this.QuickSwitchBackwardHotkey, value => this.QuickSwitchBackwardHotkey = value, "Control+Alt+Left", out this._quickBackwardTextBox));
+			AddHotkeyLayoutRow(switchGroup, this.CreateQuickHotkeyRow("QuickForward", "Next client", () => this.QuickSwitchForwardHotkey, value => this.QuickSwitchForwardHotkey = value, "Control+Alt+Right", out this._quickForwardTextBox));
+			this._rawMouse = new SettingsSwitch { Name = "RawMouseCheckBox", Text = "Background mouse compatibility", AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(3, 9, 3, 0) };
+			this._rawMouse.Click += (_, _) => this.SetQuickHotkeyStatus(LocalizationExtensions.GetString("Messages.HotkeysPending", "Changes pending. Click Apply hotkeys to save."), true);
+			AddHotkeyLayoutRow(switchGroup, this._rawMouse);
+			AddHotkeyLayoutRow(switchGroup, HotkeyLabel("RawMouseHintLabel", "Try if side buttons stop responding in games. Original button actions still pass through.", true));
 
+			this.QuickHideEnabledCheckBox.Dock = DockStyle.Fill;
 			this.QuickHideEnabledCheckBox.Text = "Enable quick hide/show";
-			this.QuickHideEnabledCheckBox.Margin = new Padding(3, 12, 3, 3);
-			AddHotkeyLayoutRow(layout, this.QuickHideEnabledCheckBox);
-			AddHotkeyLayoutRow(layout, HotkeyLabel("QuickHideHintLabel", "Press once to hide all previews; press again to restore them.", true));
-			AddHotkeyLayoutRow(layout, this.CreateQuickHotkeyRow("QuickHide", "Hide / show previews", () => this.QuickHideHotkey, value => this.QuickHideHotkey = value, "Control+Alt+H", out this._quickHideTextBox));
-			this.KeepMinimizedClientsLiveCheckBox.Margin = new Padding(3, 16, 3, 3);
-			AddHotkeyLayoutRow(layout, this.KeepMinimizedClientsLiveCheckBox);
-			AddHotkeyLayoutRow(layout, HotkeyLabel("KeepMinimizedClientsLiveHintLabel", "Restores minimized clients behind other windows; may increase GPU use.", true));
+			var previewGroup = new SettingsGroup { Margin = Padding.Empty };
+			AddHotkeyLayoutRow(layout, previewGroup);
+			this.QuickHideEnabledCheckBox.Margin = new Padding(3, 4, 3, 3);
+			AddHotkeyLayoutRow(previewGroup, this.QuickHideEnabledCheckBox);
+			AddHotkeyLayoutRow(previewGroup, HotkeyLabel("QuickHideHintLabel", "Press once to hide all previews; press again to restore them.", true));
+			AddHotkeyLayoutRow(previewGroup, this.CreateQuickHotkeyRow("QuickHide", "Hide / show previews", () => this.QuickHideHotkey, value => this.QuickHideHotkey = value, "Control+Alt+H", out this._quickHideTextBox));
+			this.KeepMinimizedClientsLiveCheckBox.Dock = DockStyle.Fill;
+			this.KeepMinimizedClientsLiveCheckBox.Margin = new Padding(3, 12, 3, 0);
+			AddHotkeyLayoutRow(previewGroup, this.KeepMinimizedClientsLiveCheckBox);
+			AddHotkeyLayoutRow(previewGroup, HotkeyLabel("KeepMinimizedClientsLiveHintLabel", "Restores minimized clients behind other windows; may increase GPU use.", true));
 
 			var footer = HotkeyVerticalLayout();
 			footer.Name = "QuickHotkeysFooter";
 			footer.Dock = DockStyle.Fill;
-			footer.Padding = new Padding(12, 6, 12, 8);
-			AddHotkeyLayoutRow(footer, HotkeyButton("QuickHotkeysApplyButton", "Apply hotkeys", () => this.QuickHotkeysApplyRequested?.Invoke()));
-			AddHotkeyLayoutRow(footer, HotkeyLabel("QuickHotkeysApplyHintLabel", "Set, clear or reset keys, then click Apply. Empty keys disable that action.", true));
+			footer.Padding = new Padding(0, 6, 0, 0);
+			var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Margin = Padding.Empty };
+			actions.Controls.Add(HotkeyButton("QuickHotkeysApplyButton", "Apply hotkeys", () => this.QuickHotkeysApplyRequested?.Invoke()));
+			actions.Controls.Add(HotkeyButton("InputDiagnosticsButton", "Input diagnostics...", this.ShowInputDiagnostics));
+			AddHotkeyLayoutRow(footer, actions);
+			var footerHint = HotkeyLabel("QuickHotkeysApplyHintLabel", "Set, clear or reset keys, then click Apply. Empty keys disable that action.", true);
+			AddHotkeyLayoutRow(footer, footerHint);
 			this._quickHotkeyStatusLabel = HotkeyLabel("QuickHotkeyStatusLabel", string.Empty);
+			this._quickHotkeyStatusLabel.Visible = false;
+			this._quickHotkeyStatusLabel.TextChanged += (_, _) =>
+			{
+				bool hasStatus = this._quickHotkeyStatusLabel.Text.Length > 0;
+				footerHint.Visible = !hasStatus;
+				this._quickHotkeyStatusLabel.Visible = hasStatus;
+			};
 			this._quickHotkeyStatusLabel.MaximumSize = new Size(0, 60);
 			this._quickHotkeyStatusLabel.AutoEllipsis = true;
 			AddHotkeyLayoutRow(footer, this._quickHotkeyStatusLabel);
@@ -193,27 +223,31 @@ namespace EveOPreview.View
 		{
 			var row = new TableLayoutPanel
 			{
-				ColumnCount = 1,
-				RowCount = 3,
+				ColumnCount = 3,
+				RowCount = 1,
 				Dock = DockStyle.Top,
 				AutoSize = true,
 				AutoSizeMode = AutoSizeMode.GrowAndShrink,
 				Size = Size.Empty,
 				Margin = new Padding(0, 3, 0, 3)
 			};
-			row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-			for (int i = 0; i < 3; i++) row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+			row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
+			row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
+			row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 			Label label = HotkeyLabel(name + "Label", title);
+			label.TextAlign = ContentAlignment.MiddleLeft;
 			row.Controls.Add(label, 0, 0);
 			textBox = new System.Windows.Forms.TextBox
 			{
 				Name = name + "TextBox",
 				ReadOnly = true,
 				Dock = DockStyle.Fill,
-				MinimumSize = new Size(115, 0),
-				Margin = new Padding(3, 6, 6, 3)
+				BorderStyle = BorderStyle.None,
+				BackColor = Color.White,
+				ForeColor = SettingsStyle.Blue,
+				Margin = new Padding(3, 9, 6, 3)
 			};
-			row.Controls.Add(textBox, 0, 1);
+			row.Controls.Add(textBox, 1, 0);
 			Action<string> stage = value =>
 			{
 				setValue(value);
@@ -223,7 +257,7 @@ namespace EveOPreview.View
 			buttons.Controls.Add(HotkeyButton(name + "SetButton", "Set...", () => this.CaptureHotkey(getValue(), stage)));
 			buttons.Controls.Add(HotkeyButton(name + "ClearButton", "Clear", () => stage(string.Empty)));
 			buttons.Controls.Add(HotkeyButton(name + "ResetButton", "Default", () => stage(defaultValue)));
-			row.Controls.Add(buttons, 0, 2);
+			row.Controls.Add(buttons, 2, 0);
 			return row;
 		}
 
@@ -232,8 +266,9 @@ namespace EveOPreview.View
 			Panel panel = this.Controls.Find("ClientsPanel", true).OfType<Panel>().First();
 			panel.AutoScroll = true;
 			this.ThumbnailsList.CheckOnClick = false;
-			var layout = HotkeyVerticalLayout();
-			layout.Padding = new Padding(10);
+			var stack = SettingsStack(panel);
+			var layout = new SettingsGroup();
+			AddHotkeyLayoutRow(stack, layout);
 			var sizeInputs = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, WrapContents = true, Margin = Padding.Empty };
 			foreach (string name in new[] { "PerClientSizeLabel", "PerClientWidthNumericEdit", "PerClientMultiplyLabel", "PerClientHeightNumericEdit" })
 			{
@@ -249,14 +284,7 @@ namespace EveOPreview.View
 				control.Margin = new Padding(3);
 				sizeButtons.Controls.Add(control);
 			}
-			AddHotkeyLayoutRow(layout, sizeInputs);
-			AddHotkeyLayoutRow(layout, sizeButtons);
-			this.PerClientSizeStateLabel.Dock = DockStyle.Fill;
-			this.PerClientSizeStateLabel.Margin = new Padding(3, 2, 3, 6);
-			AddHotkeyLayoutRow(layout, this.PerClientSizeStateLabel);
-			AddHotkeyLayoutRow(layout, HotkeyLabel("ClientHotkeyLabel", "Hotkey for selected client"));
 			this._clientHotkeyTextBox = new System.Windows.Forms.TextBox { Name = "ClientHotkeyTextBox", ReadOnly = true, Dock = DockStyle.Fill, Margin = new Padding(3) };
-			AddHotkeyLayoutRow(layout, this._clientHotkeyTextBox);
 			this._clientHotkeyButtons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, WrapContents = true, Margin = Padding.Empty };
 			this._clientHotkeyButtons.Controls.Add(HotkeyButton("ClientHotkeySetButton", "Set...", () => this.CaptureHotkey(this._selectedClientHotkey, value => this.StageClientHotkey(value))));
 			this._clientHotkeyButtons.Controls.Add(HotkeyButton("ClientHotkeyClearButton", "Clear", () => this.StageClientHotkey(string.Empty)));
@@ -265,9 +293,7 @@ namespace EveOPreview.View
 				string title = this.GetSelectedClientTitle();
 				if (!string.IsNullOrEmpty(title)) this.ClientHotkeyApplyRequested?.Invoke(title, this._selectedClientHotkey);
 			}));
-			AddHotkeyLayoutRow(layout, this._clientHotkeyButtons);
 			this._clientHotkeyStatusLabel = HotkeyLabel("ClientHotkeyStatusLabel", string.Empty);
-			AddHotkeyLayoutRow(layout, this._clientHotkeyStatusLabel);
 			Label listLabel = panel.Controls.Find("ThumbnailsListLabel", true).OfType<Label>().First();
 			listLabel.Dock = DockStyle.Fill;
 			listLabel.Margin = new Padding(3, 8, 3, 3);
@@ -278,8 +304,9 @@ namespace EveOPreview.View
 			this.ThumbnailsList.MinimumSize = new Size(0, 100);
 			this.ThumbnailsList.Margin = new Padding(3);
 			layout.Controls.Add(this.ThumbnailsList, 0, listRow);
-			panel.Controls.Add(layout);
-			layout.BringToFront();
+			Group(stack, sizeInputs, sizeButtons, this.PerClientSizeStateLabel);
+			Group(stack, HotkeyLabel("ClientHotkeyLabel", "Hotkey for selected client"), this._clientHotkeyTextBox,
+				this._clientHotkeyButtons, this._clientHotkeyStatusLabel);
 			this.SetClientHotkeyControlsEnabled(false);
 		}
 
@@ -301,6 +328,16 @@ namespace EveOPreview.View
 			{
 				if (this.ShowOwnedSettingsDialog(dialog) == DialogResult.OK) accepted(dialog.CapturedHotkey);
 			}
+		}
+
+		private void ShowInputDiagnostics()
+		{
+			if (this._inputDiagnosticsForm == null || this._inputDiagnosticsForm.IsDisposed)
+				this._inputDiagnosticsForm = new HotkeyDiagnosticsForm();
+			// Do not use ShowOwnedSettingsDialog: this diagnostic must leave runtime
+			// shortcuts active, including while a game owns foreground.
+			if (!this._inputDiagnosticsForm.Visible) this._inputDiagnosticsForm.Show(this);
+			else this._inputDiagnosticsForm.Activate();
 		}
 
 		private DialogResult ShowOwnedSettingsDialog(Form dialog)

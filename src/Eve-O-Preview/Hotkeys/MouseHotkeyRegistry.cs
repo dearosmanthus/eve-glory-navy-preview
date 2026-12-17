@@ -6,26 +6,32 @@ using System.Windows.Forms;
 
 namespace EveOPreview.UI.Hotkeys
 {
-	/// <summary>All active native mouse hotkeys share one hook, removed with the final binding.</summary>
+	internal interface IMouseHotkeySource : IDisposable
+	{
+		bool Start(out int error);
+		void InvalidatePending(Action publish = null);
+	}
+
+	/// <summary>Use exactly one mouse source, removed with the final binding.</summary>
 	internal static class MouseHotkeyRegistry
 	{
 		private static readonly object Gate = new object();
 		private static Dictionary<Keys, Action> _bindings = new Dictionary<Keys, Action>();
-		private static MouseInputListener _listener;
+		private static IMouseHotkeySource _listener;
 
-		internal static bool Register(Keys gesture, Action pressed, out int error)
+		internal static bool Register(Keys gesture, Action pressed, out int error, bool raw)
 		{
 			lock (Gate)
 			{
-				if (_bindings.ContainsKey(gesture))
+				if (_bindings.ContainsKey(gesture) || (_listener != null && (_listener is RawMouseInput) != raw))
 				{
 					error = (int)HotkeyHandlerNativeMethods.ERROR_HOTKEY_ALREADY_REGISTERED;
 					return false;
 				}
 				if (_listener == null)
 				{
-					MouseInputListener listener;
-					try { listener = new MouseInputListener(Accepts, Pressed); }
+					IMouseHotkeySource listener;
+					try { listener = raw ? new RawMouseInput(Accepts, Pressed) : new MouseInputListener(Accepts, Pressed); }
 					catch (Win32Exception exception)
 					{
 						error = exception.NativeErrorCode == 0 ? MouseInputNativeMethods.ERROR_GEN_FAILURE : exception.NativeErrorCode;

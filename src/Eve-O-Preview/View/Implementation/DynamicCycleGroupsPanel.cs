@@ -154,7 +154,7 @@ namespace EveOPreview.View
 		}
 		private System.Windows.Forms.Button Button(string name, string key, string chinese, string english, Action action, bool group = false, bool member = false)
 		{
-			var button = new System.Windows.Forms.Button { Name = name, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(48, 28), Margin = new Padding(2) };
+			var button = new SettingsButton { Name = name, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(48, 28), Margin = new Padding(2) };
 			this.RegisterText(button, key, chinese, english);
 			button.Click += (sender, e) => action();
 			if (group) this._needsGroup.Add(button);

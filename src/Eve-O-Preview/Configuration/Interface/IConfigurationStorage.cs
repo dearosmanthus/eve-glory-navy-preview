@@ -5,5 +5,6 @@
 		void SetConfigurationFilename(string filename);
 	    void Load();
 		void Save();
+		bool TrySave();
 	}
 }

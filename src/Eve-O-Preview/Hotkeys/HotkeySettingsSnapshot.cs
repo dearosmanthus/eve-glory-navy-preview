@@ -8,6 +8,7 @@ namespace EveOPreview.UI.Hotkeys
 	sealed class HotkeySettingsSnapshot
 	{
 		public bool QuickSwitchEnabled { get; private set; }
+		public bool UseRawMouseInput { get; private set; }
 		public string QuickSwitchForwardHotkey { get; private set; }
 		public string QuickSwitchBackwardHotkey { get; private set; }
 		public bool QuickHideEnabled { get; private set; }
@@ -25,6 +26,7 @@ namespace EveOPreview.UI.Hotkeys
 			return new HotkeySettingsSnapshot
 			{
 				QuickSwitchEnabled = configuration.QuickSwitchEnabled,
+				UseRawMouseInput = configuration.UseRawMouseInput,
 				QuickSwitchForwardHotkey = configuration.QuickSwitchForwardHotkey,
 				QuickSwitchBackwardHotkey = configuration.QuickSwitchBackwardHotkey,
 				QuickHideEnabled = configuration.QuickHideEnabled,
@@ -41,6 +43,7 @@ namespace EveOPreview.UI.Hotkeys
 		public void Restore(IThumbnailConfiguration configuration)
 		{
 			configuration.QuickSwitchEnabled = this.QuickSwitchEnabled;
+			configuration.UseRawMouseInput = this.UseRawMouseInput;
 			configuration.QuickSwitchForwardHotkey = this.QuickSwitchForwardHotkey;
 			configuration.QuickSwitchBackwardHotkey = this.QuickSwitchBackwardHotkey;
 			configuration.QuickHideEnabled = this.QuickHideEnabled;

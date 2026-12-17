@@ -9,6 +9,7 @@ internal static partial class Program
     {
         MouseGestureContractTests();
         MouseDecodeAndStateTests();
+        MouseReleaseRecoveryTests();
         MouseDispatchBoundaryTests();
         MouseSharedRegistrationTests();
     }
@@ -87,6 +88,83 @@ internal static partial class Program
             Check(Input(forbidden, true) == (false, Keys.None), "state machine ignores unsupported input " + forbidden);
     }
 
+    private static void MouseReleaseRecoveryTests()
+    {
+        Type stateType = T("EveOPreview.UI.Hotkeys.MouseInputState");
+        MethodInfo? reconcile = stateType.GetMethod("ReconcileReleased", Any);
+        Check(reconcile != null, "mouse state exposes conservative missing-release recovery");
+        if (reconcile == null) return;
+        MethodInfo process = stateType.GetMethod("Process", Any)!;
+        (bool Suppress, Keys Fired) Input(object state, Keys button, bool down, Keys modifiers = Keys.None,
+            bool windows = false, Func<Keys, bool>? accepts = null)
+        {
+            object?[] args = { button, down, modifiers, windows, accepts ?? (_ => true), Keys.None };
+            return ((bool)process.Invoke(state, args)!, (Keys)args[5]!);
+        }
+        void Sample(object state, Func<Keys, bool?> readPressed) => reconcile.Invoke(state, new object[] { readPressed });
+
+        foreach (Keys button in new[] { Keys.MButton, Keys.XButton1, Keys.XButton2 })
+        {
+            object state = New("EveOPreview.UI.Hotkeys.MouseInputState");
+            Check(Input(state, button, true) == (true, button), "missing-up fixture accepts original down " + button);
+            // A suppressed DOWN may never update async state. Zeros alone are not release evidence.
+            for (int sample = 0; sample < 4; sample++) Sample(state, _ => false);
+            Check(Input(state, button, true) == (true, Keys.None), "zero-only sampling cannot rearm a held button " + button);
+            Sample(state, _ => true);
+            Check(Input(state, button, true) == (true, Keys.None), "observed physical hold does not repeat action " + button);
+            Sample(state, _ => false);
+            Check(Input(state, button, true) == (true, Keys.None), "one released sample cannot rearm button " + button);
+            Sample(state, _ => false);
+            Check(Input(state, button, true) == (true, button), "two released samples after observed hold recover missing up " + button);
+            Check(Input(state, button, false) == (true, Keys.None), "recovered fresh press retains paired suppression " + button);
+            Check(Input(state, button, false) == (false, Keys.None), "recovered button orphan release passes through " + button);
+            int reads = 0;
+            Sample(state, _ => { reads++; return false; });
+            Check(reads == 0, "recovery samples only currently held buttons " + button);
+        }
+
+        object unknown = New("EveOPreview.UI.Hotkeys.MouseInputState");
+        Input(unknown, Keys.XButton1, true);
+        Sample(unknown, _ => true);
+        Sample(unknown, _ => false);
+        Sample(unknown, _ => null);
+        Sample(unknown, _ => false);
+        Sample(unknown, _ => false);
+        Check(Input(unknown, Keys.XButton1, true) == (true, Keys.None), "unreadable async state invalidates release evidence without clearing held state");
+        Sample(unknown, _ => true);
+        Sample(unknown, _ => false);
+        Sample(unknown, _ => false);
+        Check(Input(unknown, Keys.XButton1, true) == (true, Keys.XButton1), "fresh readable hold and release can recover after unknown state");
+
+        object independent = New("EveOPreview.UI.Hotkeys.MouseInputState");
+        Input(independent, Keys.MButton, true);
+        Input(independent, Keys.XButton2, true);
+        Sample(independent, _ => true);
+        Sample(independent, button => button == Keys.XButton2);
+        Sample(independent, button => button == Keys.XButton2);
+        Check(Input(independent, Keys.MButton, true) == (true, Keys.MButton), "release recovery is independent per button");
+        Check(Input(independent, Keys.XButton2, true) == (true, Keys.None), "another physically held button remains latched during recovery");
+        Check(Input(independent, Keys.XButton2, false) == (true, Keys.None), "independent held release remains paired");
+
+        object unbound = New("EveOPreview.UI.Hotkeys.MouseInputState");
+        Func<Keys, bool> controlOnly = gesture => gesture == (Keys.Control | Keys.XButton1);
+        Check(Input(unbound, Keys.XButton1, true, accepts: controlOnly) == (false, Keys.None), "unbound missing-up down passes through");
+        Sample(unbound, _ => true);
+        Sample(unbound, _ => false);
+        Sample(unbound, _ => false);
+        Check(Input(unbound, Keys.XButton1, true, Keys.Control, accepts: controlOnly) == (true, Keys.Control | Keys.XButton1),
+            "confirmed release allows a new explicitly matching combination");
+        Input(unbound, Keys.XButton1, false);
+        Check(Input(unbound, Keys.XButton1, true, Keys.Control, true, controlOnly) == (false, Keys.None),
+            "recovery preserves Windows-modifier exclusion");
+        Sample(unbound, _ => true);
+        Sample(unbound, _ => false);
+        Sample(unbound, _ => false);
+        Check(Input(unbound, Keys.XButton1, false) == (false, Keys.None), "recovered unmatched release stays transparent");
+        Check(Input(unbound, Keys.XButton1, true, Keys.Shift, accepts: controlOnly) == (false, Keys.None),
+            "recovery does not loosen exact modifier matching");
+    }
+
     private static void MouseDispatchBoundaryTests()
     {
         int ownerThread = Environment.CurrentManagedThreadId;
@@ -150,6 +228,19 @@ internal static partial class Program
         Application.DoEvents();
         Check(restartedCalls == 1 && replacementCalls == 1,
             "fresh down after held-button teardown dispatches once and never invokes the old listener");
+
+        int probeAccepts = 0;
+        int probeActions = 0;
+        using var probe = (IDisposable)New("EveOPreview.UI.Hotkeys.MouseInputListener",
+            (Func<Keys, bool>)(_ => { probeAccepts++; return true; }),
+            (Action<Keys>)(_ => probeActions++), true);
+        foreach (Keys button in new[] { Keys.MButton, Keys.XButton1, Keys.XButton2 })
+        {
+            Check(!(bool)Call(probe, "ProcessInput", button, true, Keys.Control, false)!, "diagnostic probe never suppresses down " + button);
+            Check(!(bool)Call(probe, "ProcessInput", button, false, Keys.None, false)!, "diagnostic probe never suppresses release " + button);
+        }
+        Application.DoEvents();
+        Check(probeAccepts == 0 && probeActions == 0, "diagnostic probe cannot match bindings or queue an action");
     }
 
     private static void MouseSharedRegistrationTests()

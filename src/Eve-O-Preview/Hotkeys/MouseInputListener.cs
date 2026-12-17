@@ -9,12 +9,13 @@ namespace EveOPreview.UI.Hotkeys
 	/// Receives only middle/X-button gestures. The native hook has its own message loop;
 	/// accepted actions are posted to the thread that constructed this listener.
 	/// </summary>
-	internal sealed class MouseInputListener : IDisposable
+	internal sealed class MouseInputListener : IMouseHotkeySource
 	{
 		private readonly object _lifecycleGate = new object();
 		private readonly object _inputGate = new object();
 		private readonly Func<Keys, bool> _accepts;
 		private readonly Action<Keys> _pressed;
+		private readonly bool _diagnosticProbe;
 		private readonly Control _dispatcher;
 		private readonly MouseInputState _state = new MouseInputState();
 		private readonly MouseInputNativeMethods.HookProc _hookProc;
@@ -27,9 +28,15 @@ namespace EveOPreview.UI.Hotkeys
 		private long _generation;
 
 		public MouseInputListener(Func<Keys, bool> accepts, Action<Keys> pressed)
+			: this(accepts, pressed, false)
+		{
+		}
+
+		internal MouseInputListener(Func<Keys, bool> accepts, Action<Keys> pressed, bool diagnosticProbe)
 		{
 			this._accepts = accepts ?? throw new ArgumentNullException(nameof(accepts));
 			this._pressed = pressed ?? throw new ArgumentNullException(nameof(pressed));
+			this._diagnosticProbe = diagnosticProbe;
 			this._hookProc = this.HookCallback;
 			this._dispatcher = new Control();
 			// Create the HWND here, never lazily on the native hook thread.
@@ -82,7 +89,7 @@ namespace EveOPreview.UI.Hotkeys
 		/// Cancel queued callbacks and publish a new, fast acceptance snapshot together.
 		/// The optional mutation must only publish already prepared state, never run UI.
 		/// </summary>
-		internal void InvalidatePending(Action publish = null)
+		public void InvalidatePending(Action publish = null)
 		{
 			lock (this._inputGate)
 			{
@@ -106,6 +113,7 @@ namespace EveOPreview.UI.Hotkeys
 
 		private void RunMessageLoop()
 		{
+			UIntPtr recoveryTimer = UIntPtr.Zero;
 			try
 			{
 				this._threadId = MouseInputNativeMethods.GetCurrentThreadId();
@@ -122,9 +130,23 @@ namespace EveOPreview.UI.Hotkeys
 				}
 				Interlocked.Exchange(ref this._hook, hook);
 				if (Volatile.Read(ref this._disposed) != 0) return;
+				// Run recovery on this same queue, never inside the low-level DOWN callback:
+				// async button state has not yet been updated when that callback runs.
+				recoveryTimer = MouseInputNativeMethods.SetTimer(IntPtr.Zero, UIntPtr.Zero, 100, IntPtr.Zero);
+				if (recoveryTimer == UIntPtr.Zero)
+				{
+					this._startupError = Marshal.GetLastWin32Error();
+					if (this._startupError == 0) this._startupError = MouseInputNativeMethods.ERROR_GEN_FAILURE;
+					return;
+				}
 				this._startup.Set();
 				while (MouseInputNativeMethods.GetMessage(out MouseInputNativeMethods.NativeMessage message, IntPtr.Zero, 0, 0) > 0)
 				{
+					if (message.Window == IntPtr.Zero && message.Message == MouseInputNativeMethods.WM_TIMER && message.WParam == recoveryTimer)
+					{
+						this.ReconcileInputState();
+						continue;
+					}
 					MouseInputNativeMethods.TranslateMessage(ref message);
 					MouseInputNativeMethods.DispatchMessage(ref message);
 				}
@@ -135,6 +157,7 @@ namespace EveOPreview.UI.Hotkeys
 			}
 			finally
 			{
+				if (recoveryTimer != UIntPtr.Zero) MouseInputNativeMethods.KillTimer(IntPtr.Zero, recoveryTimer);
 				IntPtr hook = Interlocked.Exchange(ref this._hook, IntPtr.Zero);
 				if (hook != IntPtr.Zero) MouseInputNativeMethods.UnhookWindowsHookEx(hook);
 				this._startup.Set();
@@ -184,14 +207,34 @@ namespace EveOPreview.UI.Hotkeys
 			lock (this._inputGate)
 			{
 				if (Volatile.Read(ref this._disposed) != 0) return false;
+				if (isDown && (button == Keys.MButton || button == Keys.XButton1 || button == Keys.XButton2))
+					HotkeyInputDiagnostics.Report(this._diagnosticProbe ? "Probe mouse input" : "Mouse input",
+						button | (modifiers & (Keys.Control | Keys.Alt | Keys.Shift)));
+				// The opt-in probe is observation-only even if its delegates are wrong.
+				if (this._diagnosticProbe) return false;
 				long generation = Interlocked.Read(ref this._generation);
 				bool suppress = this._state.Process(button, isDown, modifiers, windowsDown, this._accepts, out Keys gesture);
-				if (gesture != Keys.None && !this.QueuePressed(gesture, generation))
+				if (gesture != Keys.None)
 				{
-					this._state.CancelSuppression(button);
-					return false;
+					HotkeyInputDiagnostics.Report("Mouse accepted", gesture);
+					if (!this.QueuePressed(gesture, generation))
+					{
+						HotkeyInputDiagnostics.Report("Mouse queue failed", gesture);
+						this._state.CancelSuppression(button);
+						return false;
+					}
+					HotkeyInputDiagnostics.Report("Mouse queued", gesture);
 				}
 				return suppress;
+			}
+		}
+
+		private void ReconcileInputState()
+		{
+			lock (this._inputGate)
+			{
+				if (Volatile.Read(ref this._disposed) != 0) return;
+				this._state.ReconcileReleased(MouseInputNativeMethods.ReadButtonState);
 			}
 		}
 
@@ -258,8 +301,11 @@ namespace EveOPreview.UI.Hotkeys
 	/// <summary>Keeps suppression paired with the original down, even if modifiers change.</summary>
 	internal sealed class MouseInputState
 	{
+		private static readonly Keys[] SupportedButtons = { Keys.MButton, Keys.XButton1, Keys.XButton2 };
 		private int _down;
 		private int _suppressed;
+		private int _observedDown;
+		private int _releaseCandidate;
 
 		internal bool Process(Keys button, bool isDown, Keys modifiers, bool windowsDown, Func<Keys, bool> accepts, out Keys gesture)
 		{
@@ -271,15 +317,57 @@ namespace EveOPreview.UI.Hotkeys
 				bool suppress = (this._suppressed & bit) != 0;
 				this._down &= ~bit;
 				this._suppressed &= ~bit;
+				this._observedDown &= ~bit;
+				this._releaseCandidate &= ~bit;
 				return suppress;
 			}
 			if ((this._down & bit) != 0) return (this._suppressed & bit) != 0;
 			this._down |= bit;
+			this._observedDown &= ~bit;
+			this._releaseCandidate &= ~bit;
 			Keys candidate = button | (modifiers & (Keys.Control | Keys.Alt | Keys.Shift));
 			if (windowsDown || !accepts(candidate)) return false;
 			this._suppressed |= bit;
 			gesture = candidate;
 			return true;
+		}
+
+		/// <summary>
+		/// A missing UP may be recovered only after observing a physical hold followed
+		/// by two released samples. Zero-only samples never clear a suppressed DOWN;
+		/// async state can be unavailable or may not reflect a suppressed event.
+		/// The reader is used only for the three supported buttons currently held.
+		/// </summary>
+		internal void ReconcileReleased(Func<Keys, bool?> readPressed)
+		{
+			foreach (Keys button in SupportedButtons)
+			{
+				int bit = ButtonBit(button);
+				if ((this._down & bit) == 0) continue;
+				bool? pressed = readPressed(button);
+				if (!pressed.HasValue)
+				{
+					// A desktop/access gap is not release evidence.
+					this._observedDown &= ~bit;
+					this._releaseCandidate &= ~bit;
+				}
+				else if (pressed.Value)
+				{
+					this._observedDown |= bit;
+					this._releaseCandidate &= ~bit;
+				}
+				else if ((this._observedDown & bit) != 0)
+				{
+					if ((this._releaseCandidate & bit) == 0) this._releaseCandidate |= bit;
+					else
+					{
+						this._down &= ~bit;
+						this._suppressed &= ~bit;
+						this._observedDown &= ~bit;
+						this._releaseCandidate &= ~bit;
+					}
+				}
+			}
 		}
 
 		internal void CancelSuppression(Keys button) => this._suppressed &= ~ButtonBit(button);
@@ -294,6 +382,7 @@ namespace EveOPreview.UI.Hotkeys
 		internal const int WM_XBUTTONDOWN = 0x020B;
 		internal const int WM_XBUTTONUP = 0x020C;
 		internal const uint WM_QUIT = 0x0012;
+		internal const uint WM_TIMER = 0x0113;
 		internal const int ERROR_INVALID_HANDLE = 6;
 		internal const int ERROR_GEN_FAILURE = 31;
 		internal const int ERROR_TIMEOUT = 1460;
@@ -321,6 +410,13 @@ namespace EveOPreview.UI.Hotkeys
 		internal static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr data);
 		[DllImport("user32.dll")]
 		internal static extern short GetAsyncKeyState(int key);
+		[DllImport("user32.dll")]
+		internal static extern IntPtr GetForegroundWindow();
+		[DllImport("user32.dll", SetLastError = true)]
+		internal static extern UIntPtr SetTimer(IntPtr window, UIntPtr timerId, uint interval, IntPtr callback);
+		[DllImport("user32.dll")]
+		[return: MarshalAs(UnmanagedType.Bool)]
+		internal static extern bool KillTimer(IntPtr window, UIntPtr timerId);
 		[DllImport("user32.dll", SetLastError = true)]
 		internal static extern int GetMessage(out NativeMessage message, IntPtr window, uint min, uint max);
 		[DllImport("user32.dll")]
@@ -340,6 +436,14 @@ namespace EveOPreview.UI.Hotkeys
 		internal static extern IntPtr GetModuleHandle(string moduleName);
 
 		internal static bool IsDown(Keys key) => (GetAsyncKeyState((int)key) & 0x8000) != 0;
+		internal static bool? ReadButtonState(Keys key)
+		{
+			// An absent foreground window commonly indicates an inactive/secure desktop.
+			// Other unreadable-zero cases cannot be distinguished by this API; callers
+			// must also require a previously observed DOWN, never trust zero alone.
+			if (GetForegroundWindow() == IntPtr.Zero) return null;
+			return IsDown(key);
+		}
 		internal static Keys CurrentModifiers()
 		{
 			return (IsDown(Keys.ControlKey) ? Keys.Control : Keys.None)

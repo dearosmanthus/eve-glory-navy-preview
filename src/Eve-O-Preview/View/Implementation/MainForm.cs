@@ -65,7 +65,7 @@ namespace EveOPreview.View
 			this.InitZoomAnchorMap();
 			this.InitOverlayLabelMap();
 			this.InitCycleGroupIndicatorMap();
-			this.InitFormSize();
+			this.InitializeSettingsWindow();
 
 			this.AnimationStyleCombo.DataSource = Enum.GetValues(typeof(AnimationStyle));
 			this.CaptionOnClientsStyleCombo.DataSource = Enum.GetValues(typeof(CaptionBarStyle));
@@ -560,31 +560,6 @@ namespace EveOPreview.View
 		public Action SelectedCycleGroupChanged { get; set; }
 
 		#region UI events
-		private void ContentTabControl_DrawItem(object sender, DrawItemEventArgs e)
-		{
-			TabControl control = (TabControl)sender;
-			TabPage page = control.TabPages[e.Index];
-			Rectangle bounds = control.GetTabRect(e.Index);
-
-			Graphics graphics = e.Graphics;
-
-			Brush textBrush = new SolidBrush(SystemColors.ActiveCaptionText);
-			Brush backgroundBrush = (e.State == DrawItemState.Selected)
-										? new SolidBrush(SystemColors.Control)
-										: new SolidBrush(SystemColors.ControlDark);
-			graphics.FillRectangle(backgroundBrush, e.Bounds);
-
-			// Use our own font
-			Font font = new Font("Arial", this.Font.Size * 1.5f, FontStyle.Bold, GraphicsUnit.Pixel);
-
-			// Draw string and center the text
-			StringFormat stringFlags = new StringFormat();
-			stringFlags.Alignment = StringAlignment.Center;
-			stringFlags.LineAlignment = StringAlignment.Center;
-
-			graphics.DrawString(page.Text, font, textBrush, bounds, stringFlags);
-		}
-
 		private void OptionChanged_Handler(object sender, EventArgs e)
 		{
 			if (this._suppressEvents)
@@ -1035,7 +1010,7 @@ namespace EveOPreview.View
 			};
 			quickActionsPage.Controls.Add(quickActionsPanel);
 
-			this.QuickHideEnabledCheckBox = new CheckBox
+			this.QuickHideEnabledCheckBox = new SettingsSwitch
 			{
 				Name = "QuickHideEnabledCheckBox",
 				Text = "Quick hide/show previews (Ctrl+Alt+H)",
@@ -1044,7 +1019,7 @@ namespace EveOPreview.View
 				Checked = true
 			};
 			this.QuickHideEnabledCheckBox.CheckedChanged += OptionChanged_Handler;
-			this.KeepMinimizedClientsLiveCheckBox = new CheckBox
+			this.KeepMinimizedClientsLiveCheckBox = new SettingsSwitch
 			{
 				Name = "KeepMinimizedClientsLiveCheckBox",
 				Text = "Experimental: keep minimized client previews live",
@@ -1114,7 +1089,7 @@ namespace EveOPreview.View
 				Enabled = false
 			};
 
-			System.Windows.Forms.Button applyButton = new System.Windows.Forms.Button
+			System.Windows.Forms.Button applyButton = new SettingsButton
 			{
 				Name = "PerClientSizeApplyButton",
 				Text = "Apply",
@@ -1123,7 +1098,7 @@ namespace EveOPreview.View
 				Enabled = false
 			};
 			applyButton.Click += PerClientSizeApplyButton_Click;
-			System.Windows.Forms.Button resetButton = new System.Windows.Forms.Button
+			System.Windows.Forms.Button resetButton = new SettingsButton
 			{
 				Name = "PerClientSizeResetButton",
 				Text = "Use global",
@@ -1136,12 +1111,12 @@ namespace EveOPreview.View
 			this.PerClientSizeStateLabel = new Label
 			{
 				Name = "PerClientSizeStateLabel",
-				Text = "Select a client below",
+				Text = "Select a client above",
 				AutoSize = true,
 				ForeColor = SystemColors.GrayText,
 				Location = new Point(13, 138)
 			};
-			System.Windows.Forms.Button resetAllButton = new System.Windows.Forms.Button
+			System.Windows.Forms.Button resetAllButton = new SettingsButton
 			{
 				Name = "PerClientSizeResetAllButton",
 				Text = "Reset all custom sizes",
@@ -1191,7 +1166,7 @@ namespace EveOPreview.View
 				Size = new Size(260, 33),
 				Location = new Point(18, 57)
 			};
-			System.Windows.Forms.Button loadButton = new System.Windows.Forms.Button
+			System.Windows.Forms.Button loadButton = new SettingsButton
 			{
 				Name = "ProfileLoadButton",
 				Text = "Load",
@@ -1213,7 +1188,7 @@ namespace EveOPreview.View
 				Size = new Size(260, 31),
 				Location = new Point(18, 162)
 			};
-			System.Windows.Forms.Button saveButton = new System.Windows.Forms.Button
+			System.Windows.Forms.Button saveButton = new SettingsButton
 			{
 				Name = "ProfileSaveButton",
 				Text = "Save as",
@@ -1373,22 +1348,6 @@ namespace EveOPreview.View
 			this._cycleGroupIndicatorMap[ViewZoomAnchor.SE] = this.CycleGroupIndicatorSERadioButton;
 		}
 
-		private void InitFormSize()
-		{
-			const int BUFFER_PIXEL_AMOUNT = 8;
-			// resize form height based on tabbed control item height
-			var tabControl = (System.Windows.Forms.TabControl)this.Controls.Find("ContentTabControl", false).First();
-			if (tabControl != null)
-			{
-				var furnitureSize = this.Height - tabControl.Height;
-				var calculatedHeight = (tabControl.ItemSize.Width * tabControl.Controls.Count) + furnitureSize + BUFFER_PIXEL_AMOUNT;
-				if (this.Height < calculatedHeight)
-				{
-					this.Height = calculatedHeight;
-				}
-			}
-		}
-
 		private void btnLabelFont_Click(object sender, EventArgs e)
 		{
 			FontDialog fontSelector = new FontDialog();
@@ -1448,6 +1407,7 @@ namespace EveOPreview.View
 			this.ApplyGloryNavyBrandText();
 			this.RefreshHotkeyDisplayText();
 			this.RefreshDynamicCycleGroupLanguage();
+			this.RefreshNavigation();
 		}
 
 		private void GeneralSettingsPanel_Paint(object sender, PaintEventArgs e)
